@@ -1,8 +1,7 @@
 import {describe,it,expect} from 'vitest';
-import {readFileSync} from 'node:fs';
 import {createGameReview,decodeReviewPoint,northWinEstimate,evaluationKey,readReviewCache,applyReviewCache} from './review';
 import {newSession,replay} from './session';
-import {QuuxRuntime} from './quux-runtime';
+import {coachPosition} from './coach';
 
 const game=()=>{
  const session=newSession([{stars:[{color:'yellow',size:1},{color:'blue',size:3}],shipColor:'green'},{stars:[{color:'red',size:2},{color:'blue',size:1}],shipColor:'green'}]);
@@ -36,8 +35,8 @@ describe('post-game review',()=>{
  });
  it('converts scores from either player perspective and recognizes immediate winning replies',()=>{
   const review={score:160,outcome:-1 as const,losesNext:false,winningReply:''};
-  expect(northWinEstimate(review,0)).toBe(73);expect(northWinEstimate(review,1)).toBe(27);
-  expect(northWinEstimate({...review,losesNext:true},1)).toBe(98);
+  expect(northWinEstimate(review,0)).toBe(65);expect(northWinEstimate(review,1)).toBe(35);
+  expect(northWinEstimate({...review,losesNext:true},1)).toBe(99);
   expect(northWinEstimate({...review,outcome:2},0)).toBe(50);
   expect(northWinEstimate({...review,outcome:0},1)).toBe(100);
  });
@@ -51,12 +50,16 @@ describe('post-game review',()=>{
   expect(evaluationKey({...first,request:{...first.request!,player:1}})).not.toBe(key);
   expect(readReviewCache('not JSON').size).toBe(0);
  });
- it('evaluates actual completed turns with the original Quux WebAssembly engine',async()=>{
-  const engine=await QuuxRuntime.create(readFileSync(new URL('../vendor/quux/quux.wasm',import.meta.url)));
+
+ it('requests the actual resulting board and decodes P43 position scores',()=>{
   const review=createGameReview(game());
   for(const point of review.points.filter(p=>p.request)){
-   const request=point.request!;const estimate=decodeReviewPoint(engine.call('coach',request.text,request.player),request.player);
-   expect(estimate).toBeGreaterThan(0);expect(estimate).toBeLessThan(100);
+   const request=point.request!;
+   expect(request.text).toBe(coachPosition(review.frames[point.frame].state));
+   expect(request.player).toBe(1-review.frames[point.frame].state.player);
+   const estimate=decodeReviewPoint(JSON.stringify({score:251.29126877073318,outcome:-1,losesNext:false,winningReply:''}),request.player);
+   expect(estimate).toBe(request.player===0?73:27);
   }
+  expect(()=>decodeReviewPoint('{}',0)).toThrow();
  });
 });

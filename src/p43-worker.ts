@@ -1,6 +1,6 @@
 export {};
 type Position={text:string;player:number};
-type P43Request={kind:'setup'|'move';text:string;player:number;history:Position[];moduleUrl:string};
+type P43Request={kind:'setup'|'move'|'inspect';text:string;player:number;history:Position[];moduleUrl:string};
 type Engine={ccall:(name:string,result:string,types:string[],args:(string|number)[])=>string};
 self.addEventListener('message',async(event:MessageEvent<P43Request>)=>{
  try {
@@ -14,6 +14,7 @@ self.addEventListener('message',async(event:MessageEvent<P43Request>)=>{
   };
   let result:string;
   if(kind==='setup')result=call('setup-policy',text,player);
+  else if(kind==='inspect')result=JSON.stringify(call('inspect',text,player));
   else {
    const visits=new Map<string,number>();
    for(const position of history){

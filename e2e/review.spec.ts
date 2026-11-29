@@ -7,6 +7,7 @@ test('finished game automatically analyzes its actual moves and can replay in ei
  const result=page.locator('#result');await expect(result).toBeVisible();await expect(result.locator('#result-title')).toHaveText('Player 1 wins');
  await expect(result.getByText('Analysis complete',{exact:true})).toBeVisible({timeout:20000});
  await expect(result.locator('.review-chart circle')).toHaveCount(10);
+ await expect(result.locator('.review-method')).toContainText('Brandon Bot (P43)');
  const before=await page.evaluate(()=>localStorage.getItem('homeworlds.session.v1'));
  await result.getByRole('button',{name:/^Replay Turn 2:/}).click();
  await expect(page.locator('.replay-controls .status')).toHaveText('GAME REPLAY · 2/4 actions');
@@ -36,7 +37,7 @@ test('confirmed turns are analyzed and cached before the game ends, including af
  const saved={version:1,opening:[{stars:[{color:'yellow',size:1},{color:'blue',size:3}],shipColor:'green'},{stars:[{color:'red',size:2},{color:'blue',size:1}],shipColor:'green'}],actions:[{type:'build',system:'north',color:'green'},{type:'end'},{type:'build',system:'south',color:'green'}]};
  await page.addInitScript(value=>{if(!localStorage.getItem('homeworlds.session.v1'))localStorage.setItem('homeworlds.session.v1',JSON.stringify(value));},saved);
  await page.goto('/');await page.getByRole('button',{name:'Resume saved game'}).click();
- const cached=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('homeworlds.review.v1')??'[]').length);
+ const cached=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('homeworlds.review.p43.v2')??'[]').length);
  await expect.poll(cached,{timeout:20000}).toBe(1);
  await page.getByRole('button',{name:'End turn'}).click();await expect.poll(cached,{timeout:20000}).toBe(2);
  await expect(page.locator('#result')).not.toBeVisible();

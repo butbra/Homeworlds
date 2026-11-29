@@ -283,3 +283,5 @@ html,body,#app{height:100%;overflow:clip;overscroll-behavior:none}
 .replay-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:4px 0 9px}.replay-nav button{padding:7px 2px;font-size:10px}#replay-exit{width:100%}
 @media(max-width:700px){#result{padding:15px}#result-chart{padding:9px}.review-launch button{font-size:11px}.replay-description{font-size:10px}.replay-nav{grid-template-columns:repeat(2,1fr)}.replay-odds{font-size:10px}}
 @media(max-height:550px){.replay-controls{padding:7px}.replay-description{min-height:0;font-size:10px}.replay-odds{margin-bottom:3px}.replay-controls input{margin:3px 0}.replay-nav{margin:2px 0 4px}}
+
+.player-name-line{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}.bot-level{white-space:nowrap;color:#c4d5e2;border:1px solid #3e627d;border-radius:4px;padding:2px 5px;font-size:10px;font-weight:600;letter-spacing:.2px;line-height:1.2}.player-nameplate.north{max-width:245px}@media(max-width:700px){.player-nameplate.north{max-width:170px}.player-name-line{gap:4px}.bot-level{font-size:8px;padding:1px 3px}}

@@ -96,6 +96,7 @@ test('Brandon Bot P43 can set up, play a complete turn, and resume',async({page}
  await page.clock.fastForward(6200);await home(page);
  await expect(page.locator('.status')).toHaveText('Turn 1 · You',{timeout:30000});
  await expect(page.locator('.player-nameplate.north strong')).toHaveText('Brandon Bot (P43)');
+ await expect(page.locator('.player-nameplate.north [data-bot-level]')).toHaveText('Level 10');
  await bank(page,'green',1).click();await page.getByRole('button',{name:'End turn',exact:true}).click();
  await expect(page.locator('.status')).toHaveText('Turn 3 · You',{timeout:30000});
  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('homeworlds.session.v1')!));

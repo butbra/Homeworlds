@@ -6,7 +6,7 @@ import {setupBank,placeSetupPiece,decodeSetupProgress,confirmSetup,undoSetup,ope
 import {bankAction, legal, pyramid, type ShipSelection} from './tabletop';
 import { colors, sizes, createInitialState, applyAction, type Piece, type Action, type GameState, type Color, type Size,type Player } from './game';
 import {randomStarter,humanPlayer,quuxPlayer,isBotMode,validDifficulty,difficultyLabel,type GameMode} from './match';
-import {coachRequest,decodeAnalysis,bestTurn,describeTurn,explainTurn,describeReply,moveRating,type CoachAnalysis} from './coach';
+import {coachPosition,decodePositionReview,bestTurn,describeTurn,explainTurn,describeReply,moveRating,type CoachAnalysis} from './coach';
 import {askQuux,stopQuux,quuxPosition,quuxSetupPosition,decodeQuuxSetup,quuxActions,QuuxClient} from './quux';
 import {introPhase,nextIntroBoundary,nameEntranceMs,coinRevealMs,type IntroPhase} from './intro';
 import {learningOptions,shipKey,lessons,lessonVisual,lessonSystem} from './learning';
@@ -16,7 +16,7 @@ import {createLayout,layoutAfter,layoutBounds,type MapLayout} from './layout';
 
 import {newSession, decodeSession, storageKey, type Session} from './session';
 import {lastOpponentTurn,type LastTurnReplay} from './last-move';
-import {askP43,stopP43,p43History} from './p43';
+import {askP43,stopP43,p43History,P43Client} from './p43';
 import {createGameReview,decodeReviewPoint,evaluationKey,readReviewCache,applyReviewCache,reviewCacheKey,type GameReview} from './review';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -55,7 +55,7 @@ let history: { state: GameState; log: string[]; actionCount: number;layout:MapLa
 let log: string[] = [];
 let announcedResult='';
 let review:GameReview|null=null,replayIndex:number|null=null;
-const reviewClient=new QuuxClient();
+const reviewClient=new P43Client(),coachClient=new P43Client();
 let reviewEpoch=0,reviewBusy=false;
 let reviewCache=new Map<string,number>();
 try {reviewCache=readReviewCache(localStorage.getItem(reviewCacheKey));}catch { /* Storage optional. */ }
@@ -70,12 +70,12 @@ function reviewChart():string {
  const ticks=[0,25,50,75,100].map(v=>`<line x1="39" x2="534" y1="${y(v)}" y2="${y(v)}" stroke="${v===50?'#52606d':'#28323f'}" stroke-dasharray="${v===50?'4 4':'0'}"/><text x="32" y="${y(v)+4}" text-anchor="end">${v}%</text>`).join('');
  const labels=points.map((p,i)=>i===0||i===n-1||n<=8||i%Math.ceil((n-1)/5)===0?`<text x="${x(i)}" y="193" text-anchor="${i===0?'start':i===n-1?'end':'middle'}">${p.label}</text>`:'').join('');
  const columns=points.map((p,i)=>{const left=i===0?34:(x(i-1)+x(i))/2,right=i===n-1?550:(x(i)+x(i+1))/2;const label=`Replay ${p.label}${p.north===null?'':`: ${playerName(0)} ${p.north}%, ${playerName(1)} ${100-p.north}%`}`;return `<g class="review-point" role="button" tabindex="0" data-replay-frame="${p.frame}" aria-label="${escape(label)}"><title>${escape(label)}</title><rect x="${left}" y="6" width="${right-left}" height="194" fill="transparent"/><line x1="${x(i)}" x2="${x(i)}" y1="16" y2="176" stroke="#c7dbe7" stroke-dasharray="3 3"/></g>`;}).join('');
- return `<div class="review-chart-header"><strong>Estimated win probability</strong><span>${done<n?`Analyzing ${done}/${n} positions…`:missing?`${missing} position${missing===1?'':'s'} unavailable`:'Analysis complete'}</span></div><div class="review-legend"><span class="review-north">${escape(playerName(0))} · North</span><span class="review-south">${escape(playerName(1))} · South</span></div><svg class="review-chart" viewBox="0 0 550 204" role="group" aria-label="Estimated win chance by completed turn; select a position to replay it">${ticks}<path d="${series(false)}" fill="none" stroke="#8de0d3" stroke-width="2.5" stroke-linejoin="round"/><path d="${series(true)}" fill="none" stroke="#efc68c" stroke-width="2.5" stroke-linejoin="round"/>${dots(false)}${dots(true)}${labels}${columns}</svg><p class="review-chart-tip">Click any point to jump to that position.</p><p class="review-method">Starts at 50/50. Quux evaluates the actual position after every confirmed turn; its score is converted to estimated odds, not statistically calibrated probabilities. Final points reflect the actual result${state.outcome==='draw'?' (draw = 50/50)':''}.${missing?' Gaps are unavailable evaluations.':''}</p><details class="review-values"><summary>Win probability by turn</summary><div class="review-table-scroll"><table><thead><tr><th>Position</th><th>${escape(playerName(0))}</th><th>${escape(playerName(1))}</th></tr></thead><tbody>${points.map(p=>`<tr><td><button class="review-table-link" data-replay-frame="${p.frame}">${p.label}</button></td><td class="review-north">${p.north===null?'—':p.north+'%'}</td><td class="review-south">${p.north===null?'—':100-p.north+'%'}</td></tr>`).join('')}</tbody></table></div></details>`;
+ return `<div class="review-chart-header"><strong>Estimated win probability</strong><span>${done<n?`Analyzing ${done}/${n} positions…`:missing?`${missing} position${missing===1?'':'s'} unavailable`:'Analysis complete'}</span></div><div class="review-legend"><span class="review-north">${escape(playerName(0))} · North</span><span class="review-south">${escape(playerName(1))} · South</span></div><svg class="review-chart" viewBox="0 0 550 204" role="group" aria-label="Estimated win chance by completed turn; select a position to replay it">${ticks}<path d="${series(false)}" fill="none" stroke="#8de0d3" stroke-width="2.5" stroke-linejoin="round"/><path d="${series(true)}" fill="none" stroke="#efc68c" stroke-width="2.5" stroke-linejoin="round"/>${dots(false)}${dots(true)}${labels}${columns}</svg><p class="review-chart-tip">Click any point to jump to that position.</p><p class="review-method">Starts at 50/50. Brandon Bot (P43) evaluates the actual board after each confirmed turn. Its score-to-odds curve was fitted on archived bot games, with a legal immediate-win check. Estimates assume comparable play and are not guaranteed human win probabilities. Final points reflect the actual result${state.outcome==='draw'?' (draw = 50/50)':''}.${missing?' Gaps are unavailable evaluations.':''}</p><details class="review-values"><summary>Win probability by turn</summary><div class="review-table-scroll"><table><thead><tr><th>Position</th><th>${escape(playerName(0))}</th><th>${escape(playerName(1))}</th></tr></thead><tbody>${points.map(p=>`<tr><td><button class="review-table-link" data-replay-frame="${p.frame}">${p.label}</button></td><td class="review-north">${p.north===null?'—':p.north+'%'}</td><td class="review-south">${p.north===null?'—':100-p.north+'%'}</td></tr>`).join('')}</tbody></table></div></details>`;
 }
 function replayOdds():string {
  if(!review||replayIndex===null)return '';
  const last=review.points.filter(p=>p.frame<=replayIndex!).at(-1)!;
- return last.north===null?`<span>${last.error?'Evaluation unavailable':'Quux evaluating…'}</span><div class="replay-odds-bar pending" aria-hidden="true"></div>`:`<div class="replay-odds-labels"><span class="review-north">${escape(playerName(0))} ${last.north}%</span><span class="review-south">${escape(playerName(1))} ${100-last.north}%</span></div><div class="replay-odds-bar" role="img" aria-label="${escape(playerName(0))} ${last.north}% versus ${escape(playerName(1))} ${100-last.north}%"><span class="replay-odds-north" style="width:${last.north}%"></span><span class="replay-odds-south" style="width:${100-last.north}%"></span></div><small>${last.label} estimate</small>`;
+ return last.north===null?`<span>${last.error?'Evaluation unavailable':'Brandon Bot evaluating…'}</span><div class="replay-odds-bar pending" aria-hidden="true"></div>`:`<div class="replay-odds-labels"><span class="review-north">${escape(playerName(0))} ${last.north}%</span><span class="review-south">${escape(playerName(1))} ${100-last.north}%</span></div><div class="replay-odds-bar" role="img" aria-label="${escape(playerName(0))} ${last.north}% versus ${escape(playerName(1))} ${100-last.north}%"><span class="replay-odds-north" style="width:${last.north}%"></span><span class="replay-odds-south" style="width:${100-last.north}%"></span></div><small>${last.label} estimate</small>`;
 }
 function updateReview():void {
  const chart=document.querySelector('#result-chart');if(chart&&state.outcome!=='playing'){const expanded=chart.querySelector('details')?.open;chart.innerHTML=reviewChart();if(expanded)chart.querySelector('details')!.open=true;}
@@ -93,7 +93,7 @@ function syncReview():void {
     const point=review.points.find(p=>p.request&&p.north===null&&!p.error);
     if(!point?.request)break;
     const key=evaluationKey(point)!;
-    try {const answer=await reviewClient.ask('coach',point.request.text,point.request.player);if(epoch!==reviewEpoch)return;
+    try {const answer=await reviewClient.ask('inspect',point.request.text,point.request.player);if(epoch!==reviewEpoch)return;
       const north=decodeReviewPoint(answer,point.request.player);reviewCache.set(key,north);
       while(reviewCache.size>512)reviewCache.delete(reviewCache.keys().next().value!);
       try {localStorage.setItem(reviewCacheKey,JSON.stringify([...reviewCache]));}catch { /* Storage optional. */ }
@@ -143,7 +143,7 @@ function save(): void {
   try {localStorage.setItem(storageKey, JSON.stringify(session));}
   catch {notice += ' Browser storage unavailable; export a save to keep this game.';}
 }
-function clearCoach():void {coachEpoch++;if(coachBusy)stopQuux();coachBusy=false;coachView=null;}
+function clearCoach():void {coachEpoch++;if(coachBusy)coachClient.stop();coachBusy=false;coachView=null;}
 function clearMentor():void {mentorEpoch++;mentorClient.stop();mentor=null;mentorDetails=false;catastrophePreview=null;}
 function cancelBot():void {clearMentor();learningFlow=null;clearCoach();botEpoch++;stopQuux();stopP43();botBusy=false;botError='';clearTimeout(introTimer);introStartedAt=null;}
 function botName():string {return mode==='p43'?'Brandon Bot (P43)':'Quux Bot';}
@@ -279,11 +279,14 @@ async function requestCoach(kind:'hint'|'review'):Promise<void> {
   const epoch=++coachEpoch;
   coachView={kind,start,staged:state,actions};coachBusy=true;source=null;render();
   try {
-    const response=await askQuux('coach',coachRequest(start,kind==='review'?state:undefined),humanPlayer);
+    const bestMove=await coachClient.ask('move',coachPosition(start),humanPlayer,p43History(session));
     if(epoch!==coachEpoch)return;
-    const analysis=decodeAnalysis(response);
-    bestTurn(start,analysis); // Validate the full recommendation against our rules.
-    if(kind==='review'&&!analysis.candidate)throw Error('Quux did not return a move review.');
+    const bestBoard=quuxActions(start,bestMove).reduce(applyAction,start);
+    const best=decodePositionReview(await coachClient.ask('inspect',coachPosition(bestBoard),humanPlayer));
+    if(epoch!==coachEpoch)return;
+    const candidate=kind==='review'?decodePositionReview(await coachClient.ask('inspect',coachPosition(applyAction(state,{type:'end'})),humanPlayer)):null;
+    if(epoch!==coachEpoch)return;
+    const analysis:CoachAnalysis={bestMove,best,candidate};
     coachView={kind,start,staged:state,actions,analysis};
   } catch(error) {
     if(epoch!==coachEpoch)return;
@@ -296,24 +299,24 @@ function coachDialog():string {
   const paragraphs=(lines:string[])=>lines.map(line=>`<p>${escape(line)}</p>`).join('');
   const steps=(lines:string[])=>`<ol class="coach-steps">${lines.map(line=>`<li>${escape(line)}</li>`).join('')}</ol>`;
   let body='';
-  if(coachBusy)body='<p class="coach-thinking" role="status">Quux is checking complete turns and immediate winning replies…</p>';
+  if(coachBusy)body='<p class="coach-thinking" role="status">Brandon Bot is searching complete turns and checking immediate winning replies…</p>';
   else if(error)body=`<p role="alert">${escape(error)}</p><button id="coach-retry">Try again</button>`;
   else if(analysis) {
     const recommended=bestTurn(start,analysis);
     const hint=kind==='hint',review=hint?analysis.best:analysis.candidate!;
     const chosen=hint?recommended:[...actions,{type:'end'}as Action];
     const projected=chosen.reduce(applyAction,start);
-    if(hint)body+=`<p>${actions.length?'This is Quux’s best complete turn from before your staged actions. Undo those actions to follow this line.':'Quux’s preferred complete turn for your current position.'}</p>${recommended.length===1?'<p>Quux recommends passing. This board requires an action before End turn, so you cannot play that recommendation directly.</p>':''}`;
+    if(hint)body+=`<p>${actions.length?'This is Brandon Bot’s best complete turn from before your staged actions. Undo those actions to follow this line.':'Brandon Bot’s preferred complete turn for your current position.'}</p>${recommended.length===1?'<p>Brandon Bot recommends passing. This board requires an action before End turn, so you cannot play that recommendation directly.</p>':''}`;
     else {
-      const rating=moveRating(analysis.best,review,humanPlayer);
-      body+=`<div class="coach-rating ${rating<=3?'danger':rating>=8?'strong':''}"><strong>${rating}<small>/10</small></strong><span>${rating===10?'Excellent by Quux’s evaluation':rating>=8?'Strong turn':rating>=5?'Room to improve':rating>=3?'A costly turn':'Serious danger'}</span></div><p>This rates your staged turn as if you pressed End turn now.${staged.allowance.remaining>0?` You still have ${staged.allowance.remaining} action${staged.allowance.remaining===1?'':'s'} available.`:''}</p>`;
-      if(analysis.best.outcome===humanPlayer&&review.outcome!==humanPlayer)body+='<p>Quux found a turn that wins immediately. Your staged turn misses that win.</p>';
+      const rating=moveRating(analysis.best,review,humanPlayer,100);
+      body+=`<div class="coach-rating ${rating<=3?'danger':rating>=8?'strong':''}"><strong>${rating}<small>/10</small></strong><span>${rating===10?'Excellent by Brandon Bot’s evaluation':rating>=8?'Strong turn':rating>=5?'Room to improve':rating>=3?'A costly turn':'Serious danger'}</span></div><p>This rates your staged turn as if you pressed End turn now.${staged.allowance.remaining>0?` You still have ${staged.allowance.remaining} action${staged.allowance.remaining===1?'':'s'} available.`:''}</p>`;
+      if(analysis.best.outcome===humanPlayer&&review.outcome!==humanPlayer)body+='<p>Brandon Bot found a turn that wins immediately. Your staged turn misses that win.</p>';
     }
     body+=steps(describeTurn(start,chosen));
     body+=`<h3>${hint?'The idea':'What this does'}</h3>${paragraphs(explainTurn(start,chosen,review))}`;
     if(review.losesNext)body+=`<details><summary>Opponent’s winning reply</summary>${steps(describeReply(projected,review))}</details>`;
-    if(!hint)body+='<button id="coach-alternative">Show Quux’s best turn</button>';
-    body+=`<details class="coach-method"><summary>About this analysis</summary><p>The original Quux engine chooses the hint. The rating compares its position score with your turn and checks immediate wins, losses, and winning replies. It is a 1–10 practice scale, not a win probability or a proof of best play.</p><p>The explanation describes changes on the board and verified threats. It does not claim to reveal Quux’s internal reasoning or a guaranteed long-term plan.</p><p>Quux score for its turn ${analysis.best.score}${analysis.candidate?`. Quux score for your turn ${analysis.candidate.score}`:''}. Higher is better for you.</p></details>`;
+    if(!hint)body+='<button id="coach-alternative">Show Brandon Bot’s best turn</button>';
+    body+=`<details class="coach-method"><summary>About this analysis</summary><p>Brandon Bot (P43) searches for the hint with its original settings. The rating compares its position score with your turn and checks immediate wins, losses, and winning replies. It is a 1–10 practice scale, not a win probability or a proof of best play.</p><p>The explanation describes changes on the board and verified threats. It does not claim to reveal Brandon Bot’s internal reasoning or a guaranteed long-term plan.</p><p>P43 score for its turn ${analysis.best.score}${analysis.candidate?`. P43 score for your turn ${analysis.candidate.score}`:''}. Higher is better for you.</p></details>`;
   }
   return `<dialog id="coach-dialog" aria-labelledby="coach-title"><p class="result-eyebrow">QUUX PRACTICE</p><h2 id="coach-title">${kind==='hint'?'Best turn':'Move review'}</h2>${body}<button id="coach-close">${coachBusy?'Cancel analysis':'Back to board'}</button></dialog>`;
 }
@@ -433,7 +436,7 @@ function playerPlate(player:Player,phase:IntroPhase|null,boardState=state):strin
   else if(draft&&active)detail=botTurn()?'Choosing homeworld…':draft[player].length===3?'Confirm with End turn':draft[player].length===2?'Choose a large ship':`Choose star ${draft[player].length+1}`;
   else if(active&&botTurn())detail=botError?'Waiting to retry':'Thinking…';
   const allowance=!phase&&!draft&&!over&&active?`<span class="player-allowance">${boardState.allowance.remaining} ${boardState.allowance.sacrificed?boardState.allowance.color+' ':''}action${boardState.allowance.remaining===1?'':'s'}</span>`:'';
-  return `<div class="player-nameplate ${player===0?'north':'south'} ${active?'is-active':''} ${phase==='names'?'arriving':''}" data-player-name="${player}" aria-label="${player===0?'North':'South'} player"><small>${player===0?'NORTH':'SOUTH'}</small><strong>${playerName(player)}</strong>${detail?`<span class="player-detail">${detail}</span>`:''}${allowance}</div>`;
+  return `<div class="player-nameplate ${player===0?'north':'south'} ${active?'is-active':''} ${phase==='names'?'arriving':''}" data-player-name="${player}" aria-label="${player===0?'North':'South'} player"><small>${player===0?'NORTH':'SOUTH'}</small><div class="player-name-line"><strong>${playerName(player)}</strong>${isBotMode(mode)&&player===quuxPlayer?`<span class="bot-level" data-bot-level>Level ${mode==='p43'?10:difficulty}</span>`:''}</div>${detail?`<span class="player-detail">${detail}</span>`:''}${allowance}</div>`;
 }
 function coinIntro(phase:IntroPhase|null):string {
   if(!phase||phase==='complete'||introStartedAt===null)return '';
@@ -549,6 +552,7 @@ function render():void {
     difficulty=level;
     document.querySelectorAll<HTMLInputElement>('[data-difficulty]').forEach(control=>control.value=String(level));
     document.querySelectorAll('[data-difficulty-label]').forEach(label=>label.textContent=`${level} / 10 · ${difficultyLabel(level)}`);
+    document.querySelectorAll('[data-bot-level]').forEach(label=>label.textContent=`Level ${mode==='p43'?10:level}`);
     if(!choosingMode){if(draft)saveSetup();else {session.difficulty=level;save();}}
   }));
   document.querySelector('#opponent-picker')!.addEventListener('cancel',event=>event.preventDefault());
