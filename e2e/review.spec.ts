@@ -18,7 +18,7 @@ test('finished game automatically analyzes its actual moves and can replay in ei
  await expect(page.locator('.replay-odds-north')).toHaveAttribute('style','width:50%');
  await page.locator('#replay-next').click();await expect(page.getByRole('button',{name:'Player 1 green ship 1 at North homeworld',exact:true})).toBeVisible();
  await expect(page.locator('.replay-description')).toContainText('Build');
- await expect(page.locator('#replay-odds')).toContainText('Turn 1 estimate');
+ await expect(page.locator('#replay-odds')).toContainText('Turn 1 estimate · after the complete turn');
  await page.locator('#replay-next').click();await expect(page.getByRole('button',{name:'Player 2 green ship 1 at South homeworld',exact:true})).toBeVisible();
  await page.locator('#replay-prev').click();
  await page.locator('#replay-prev').click();await expect(page.getByRole('button',{name:'Player 1 green ship 1 at North homeworld',exact:true})).toHaveCount(0);
@@ -45,4 +45,23 @@ test('confirmed turns are analyzed and cached before the game ends, including af
  await page.getByRole('button',{name:'Game menu'}).click();page.once('dialog',dialog=>dialog.accept());await page.getByRole('button',{name:'Resign',exact:true}).click();
  await expect(page.locator('#result')).toBeVisible();await expect(page.locator('#result').getByText('Analysis complete',{exact:true})).toBeVisible();
  await expect(page.locator('.review-chart circle')).toHaveCount(8);
+});
+
+test('each action in a sacrifice turn displays the resulting complete-turn odds',async({page})=>{
+ const saved={version:1,opening:[{stars:[{color:'yellow',size:1},{color:'blue',size:3}],shipColor:'green'},{stars:[{color:'red',size:2},{color:'blue',size:1}],shipColor:'green'}],actions:[{type:'build',system:'north',color:'green'},{type:'end'},{type:'build',system:'south',color:'green'},{type:'end'},{type:'sacrifice',system:'north',ship:0},{type:'build',system:'north',color:'green'},{type:'build',system:'north',color:'green'},{type:'end'},{type:'resign'}]};
+ await page.addInitScript(value=>localStorage.setItem('homeworlds.session.v1',JSON.stringify(value)),saved);
+ await page.goto('/');await page.getByRole('button',{name:'Resume saved game'}).click();
+ await expect(page.locator('#result').getByText('Analysis complete',{exact:true})).toBeVisible({timeout:20000});
+ await page.locator('#result').getByRole('button',{name:/^Replay Turn 3:/}).click();
+ const odds=page.locator('#replay-odds');
+ const final=await odds.locator('.replay-odds-labels').innerText();
+ await expect(odds).toContainText('Turn 3 estimate · after the complete turn');
+ for(let i=0;i<2;i++){
+  await page.locator('#replay-prev').click();
+  await expect(odds.locator('.replay-odds-labels')).toHaveText(final);
+  await expect(odds).toContainText('Turn 3 estimate · after the complete turn');
+  await expect(odds).toContainText('board shows an intermediate action');
+ }
+ await page.locator('#replay-prev').click();
+ await expect(odds).toContainText('Turn 2 estimate · after the complete turn');
 });
