@@ -15,7 +15,7 @@ import {startingRecommendations,recommendedStart,nextRecommendedPiece,startingWa
 import {createLayout,layoutAfter,layoutBounds,type MapLayout} from './layout';
 
 import {newSession, decodeSession, storageKey, type Session} from './session';
-import {lastOpponentMove} from './last-move';
+import {lastOpponentTurn,type LastTurnReplay} from './last-move';
 import {askP43,stopP43,p43History} from './p43';
 import {createGameReview,decodeReviewPoint,evaluationKey,readReviewCache,applyReviewCache,reviewCacheKey,type GameReview} from './review';
 
@@ -114,11 +114,28 @@ function replayControls():string {
  const frame=review.frames[replayIndex],last=review.frames.length-1;
  return `<section class="rail-controls replay-controls" aria-label="Replay controls"><div class="status">GAME REPLAY · ${replayIndex}/${last} actions</div><p class="replay-description">${frame.actor!==null?`<strong>${escape(playerName(frame.actor))} · Turn ${review.frames[replayIndex-1].state.turn}</strong><br>`:''}${escape(frame.description)}</p><div id="replay-odds" class="replay-odds">${replayOdds()}</div><label for="replay-seek">Replay position</label><input id="replay-seek" type="range" min="0" max="${last}" value="${replayIndex}"><div class="replay-nav"><button id="replay-first" ${replayIndex===0?'disabled':''}>Start</button><button id="replay-prev" ${replayIndex===0?'disabled':''}>← Back</button><button id="replay-next" ${replayIndex===last?'disabled':''}>Next →</button><button id="replay-last" ${replayIndex===last?'disabled':''}>End</button></div><button id="replay-exit" class="primary">Return to summary</button></section>`;
 }
-let moveHighlightUntil=0,moveHighlightTimer:ReturnType<typeof setTimeout>|undefined;
+let lastTurnReplay:{turn:LastTurnReplay;index:number}|null=null;
+let moveHighlightTimer:ReturnType<typeof setTimeout>|undefined;
 function clearMoveHighlight():void {
- clearTimeout(moveHighlightTimer);moveHighlightUntil=0;
+ clearTimeout(moveHighlightTimer);lastTurnReplay=null;
  document.querySelectorAll('.previous-move').forEach(el=>el.classList.remove('previous-move'));
  document.querySelector('#last-move')?.setAttribute('aria-pressed','false');
+}
+function startLastTurnReplay(turn:LastTurnReplay):void {
+ clearMoveHighlight();lastTurnReplay={turn,index:0};render();
+ const advance=()=>{
+  const replay=lastTurnReplay;
+  if(!replay||replay.turn!==turn)return;
+  const previous=turn.frames[replay.index],next=turn.frames[replay.index+1];
+  if(!next){clearMoveHighlight();render();return;}
+  const visual=next.action?beforeAction(previous.state,next.action):{};
+  replay.index++;render();
+  if(next.action)animateAction(visual,next.state,next.action);
+  // Let every action finish before advancing. The confirmed final frame holds
+  // the original identity-based highlight, then the untouched live board returns.
+  moveHighlightTimer=setTimeout(advance,replay.index===turn.frames.length-1?3000:next.action?.type==='catastrophe'?1000:750);
+ };
+ moveHighlightTimer=setTimeout(advance,700);
 }
 
 function escape(text: string): string { return text.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!)); }
@@ -136,7 +153,7 @@ function outcomeText():string {
   return isBotMode(mode)?text.replaceAll('Player 1',botName()).replaceAll('Player 2','You').replaceAll('You has','You have').replaceAll('You wins','You win'):text;
 }
 function botTurn():boolean {return !learningFlow&&!choosingMode&&introStartedAt===null&&isBotMode(mode)&&(draft?setupPlayer===quuxPlayer:state.outcome==='playing'&&state.player===quuxPlayer);}
-function locked():boolean {return replayIndex!==null||!!learningFlow||choosingMode||introStartedAt!==null||botBusy||coachBusy||botTurn();}
+function locked():boolean {return !!lastTurnReplay||replayIndex!==null||!!learningFlow||choosingMode||introStartedAt!==null||botBusy||coachBusy||botTurn();}
 function restore(next: Session,cancel=true): void {
   resetReview();
   clearMoveHighlight();
@@ -181,7 +198,7 @@ function advanceIntro():void {
   render();
 }
 function chooseNewGame():void {
-  resetReview();
+  clearMoveHighlight();resetReview();
   cancelBot();choosingMode=true;draft=[[],[]];source=null;state=createInitialState();mapLayout=createLayout();
   try {const saved=localStorage.getItem(storageKey);resumeSession=saved?decodeSession(saved):null;} catch {resumeSession=null;}
   notice='Choose another player on this device or play Quux Bot. A coin flip chooses who starts.';render();
@@ -194,7 +211,7 @@ function confirmHomeworld():void {
 }
 const pause=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 function scheduleBot():void {
-  if(!botTurn()||botBusy||botError)return;
+  if(lastTurnReplay||!botTurn()||botBusy||botError)return;
   const epoch=botEpoch;botBusy=true;
   queueMicrotask(async()=>{
     try {
@@ -435,35 +452,36 @@ function render():void {
   const over=state.outcome!=='playing';
   if(over&&!draft&&!review)syncReview();
   const frame=replayIndex!==null?review?.frames[replayIndex]:undefined;
-  const boardState=frame?.state??state,boardLayout=frame?.layout??mapLayout;
+  const turnFrame=lastTurnReplay?.turn.frames[lastTurnReplay.index];
+  const boardState=turnFrame?.state??frame?.state??state,boardLayout=turnFrame?.layout??frame?.layout??mapLayout;
   const inputLocked=locked()||over;
   const phase=introStartedAt===null?null:introPhase(introStartedAt,Date.now());
   const teaching=mode==='learning';
   const guide=teaching&&!draft&&!over&&!inputLocked?learningOptions(state,source):null;
   const suggested=teaching&&draft&&!inputLocked?nextRecommendedPiece({pieces:draft,player:setupPlayer}):undefined;
   const systems=draft?draft.flatMap((p,i)=>p.length?[{id:i===0?'north':'south',name:i===0?'North homeworld':'South homeworld',homeworld:i,stars:p.slice(0,2),ships:p[2]?[{...p[2],owner:i}]:[]}]:[]):boardState.systems;
-  const previousMove=!draft&&!choosingMode&&!frame?lastOpponentMove(session,isBotMode(mode)?humanPlayer:state.player):null;
-  const markedMove=Date.now()<moveHighlightUntil?previousMove:null;
+  const previousTurn=!draft&&!choosingMode&&!frame&&!lastTurnReplay?lastOpponentTurn(session,isBotMode(mode)?humanPlayer:state.player):null;
+  const markedMove=lastTurnReplay&&lastTurnReplay.index===lastTurnReplay.turn.frames.length-1?lastTurnReplay.turn.mark:null;
   const bank=draft?setupBank(draft):boardState.bank;
-  const status=phase?'Choosing first player':draft?`${playerName(setupPlayer)} · Setup`:over?state.outcome==='draw'?'Game over · Draw':isBotMode(mode)&&state.outcome===humanPlayer?'You win':`${playerName(Number(state.outcome))} wins`:`Turn ${state.turn} · ${playerName(state.player)}`;
-  const catastrophes=draft||over?[]:state.systems.flatMap(s=>colors.flatMap(color=>{const count=[...s.stars,...s.ships].filter(p=>p.color===color).length;return count>=4?[{system:s.id,name:s.name,color,count}]:[];}));
+  const status=turnFrame?`Replay · ${playerName(lastTurnReplay!.turn.actor)} · ${turnFrame.description}`:phase?'Choosing first player':draft?`${playerName(setupPlayer)} · Setup`:over?state.outcome==='draw'?'Game over · Draw':isBotMode(mode)&&state.outcome===humanPlayer?'You win':`${playerName(Number(state.outcome))} wins`:`Turn ${state.turn} · ${playerName(state.player)}`;
+  const catastrophes=draft||over||turnFrame?[]:state.systems.flatMap(s=>colors.flatMap(color=>{const count=[...s.stars,...s.ships].filter(p=>p.color===color).length;return count>=4?[{system:s.id,name:s.name,color,count}]:[];}));
   const {minColumn,columns}=layoutBounds(boardLayout);
   const slotStyle=(id:string)=>{const slot=boardLayout.slots[id];return `grid-row:${slot.row+1};grid-column:${id==='north'||id==='south'?'1 / -1':slot.column-minColumn+1}`;};
   const actionMenu=source&&!inputLocked?`<div class="ship-actions context-actions" aria-label="Selected ship actions"><button data-intent="trade" ${intent==='trade'?'class="active"':''} ${teaching&&!guide?.trade?'disabled':''}>Trade</button><button data-intent="discover" ${intent==='discover'?'class="active"':''} ${teaching&&!guide?.travel?'disabled':''}>Travel</button><button id="sacrifice" ${legal(state,{type:'sacrifice',...source})?'':'disabled'}>Sacrifice</button><button id="clear">Cancel</button></div>`:'';
-  const controls=frame?replayControls():`<section class="rail-controls" aria-label="Turn controls"><div class="status ${!phase&&(draft?setupPlayer:state.player)===1?'south-turn':''}">${status}</div><nav><button id="undo" aria-label="Undo action" ${inputLocked||(draft?!draft[setupPlayer].length:!history.length)?'disabled':''}>↶ Undo</button><button id="end" aria-label="End turn" class="primary" ${inputLocked||(draft?draft[setupPlayer].length!==3:over||!history.length)?'disabled':''}>End turn →</button><button id="menu" aria-label="Game menu">☰</button></nav>${over&&!draft?'<button id="show-review" class="primary">Game summary &amp; replay</button>':''}${mode==='practice'?`<div class="coach-controls"><button id="hint" ${inputLocked||draft||over?'disabled':''}>Hint</button><button id="evaluate" ${inputLocked||draft||over||!history.length?'disabled':''}>Evaluate move</button></div>`:''}</section>`;
+  const controls=frame?replayControls():`<section class="rail-controls" aria-label="Turn controls"><div class="status ${!phase&&(draft?setupPlayer:state.player)===1?'south-turn':''}">${status}</div><nav><button id="undo" aria-label="Undo action" ${inputLocked||(draft?!draft[setupPlayer].length:!history.length)?'disabled':''}>↶ Undo</button><button id="end" aria-label="End turn" class="primary" ${inputLocked||(draft?draft[setupPlayer].length!==3:over||!history.length)?'disabled':''}>End turn →</button><button id="menu" aria-label="Game menu" ${turnFrame?'disabled':''}>☰</button></nav>${over&&!draft&&!turnFrame?'<button id="show-review" class="primary">Game summary &amp; replay</button>':''}${mode==='practice'?`<div class="coach-controls"><button id="hint" ${inputLocked||draft||over?'disabled':''}>Hint</button><button id="evaluate" ${inputLocked||draft||over||!history.length?'disabled':''}>Evaluate move</button></div>`:''}</section>`;
   app.innerHTML=`<main class="tabletop ${teaching?'learning-mode':''}"><div class="play-area"><section class="board-region" aria-label="Game board"><section class="space ${tableView?'table-view':''}" id="space" aria-label="Space playing surface"><div class="starfield" aria-hidden="true">${starfield()}</div><div class="map-label">SECTOR 01 <span>LOCAL EXPLORATION</span></div><div id="universe" class="universe" style="--map-columns:${columns}">
   ${['north','south'].filter(id=>!systems.some(s=>s.id===id)).map(id=>`<div class="layout-anchor" data-layout-anchor="${id}" style="${slotStyle(id)}" aria-hidden="true"></div>`).join('')}
   ${systems.map(s=>{
     const slot=boardLayout.slots[s.id];
-    const destination=source&&source.system!==s.id&&legal(state,{type:'move',...source,destination:s.id});
-    return `<article class="system ${selected===s.id?'selected':''} ${destination?'destination':''} ${guide?.buildSystems.has(s.id)?'learn-build-system':''} ${markedMove?.system===s.id&&markedMove.ship===null?'previous-move':''}" data-system="${s.id}" data-map-row="${slot.row}" data-map-column="${slot.column}" style="${slotStyle(s.id)}" aria-label="${s.name}"><div class="system-title"><button data-select="${s.id}" aria-label="Select ${s.name}">${s.homeworld===undefined?'✧':'⌂'} ${s.name}</button></div><div class="system-pieces"><div class="stars">${s.stars.map((p,j)=>`<button class="piece-button" data-star="${s.id}" aria-label="${s.name} ${p.color} star ${p.size}">${pyramid(p,true)}<span class="piece-caption">${j===0?'':' '}</span></button>`).join('')||'<span class="destroyed">No stars</span>'}</div><div class="fleets">${[0,1].map(owner=>`<div class="fleet" data-player="${owner}" aria-label="Player ${owner+1} fleet">${s.ships.map((p,j)=>{
+    const destination=!turnFrame&&source&&source.system!==s.id&&legal(state,{type:'move',...source,destination:s.id});
+    return `<article class="system ${!turnFrame&&selected===s.id?'selected':''} ${destination?'destination':''} ${guide?.buildSystems.has(s.id)?'learn-build-system':''} ${markedMove?.system===s.id&&markedMove.ship===null?'previous-move':''}" data-system="${s.id}" data-map-row="${slot.row}" data-map-column="${slot.column}" style="${slotStyle(s.id)}" aria-label="${s.name}"><div class="system-title"><button data-select="${s.id}" aria-label="Select ${s.name}">${s.homeworld===undefined?'✧':'⌂'} ${s.name}</button></div><div class="system-pieces"><div class="stars">${s.stars.map((p,j)=>`<button class="piece-button" data-star="${s.id}" aria-label="${s.name} ${p.color} star ${p.size}">${pyramid(p,true)}<span class="piece-caption">${j===0?'':' '}</span></button>`).join('')||'<span class="destroyed">No stars</span>'}</div><div class="fleets">${[0,1].map(owner=>`<div class="fleet" data-player="${owner}" aria-label="Player ${owner+1} fleet">${s.ships.map((p,j)=>{
       if(p.owner!==owner)return '';
       const key=shipKey(s.id,j),canSelect=guide?.ships.has(key),canCapture=guide?.captures.has(key);
-      return `<button class="piece-button ${source?.system===s.id&&source.ship===j?'picked':''} ${canSelect||canCapture?'learn-option':''} ${canCapture?'learn-capture':''} ${markedMove?.system===s.id&&markedMove.ship===j?'previous-move':''}" data-ship="${j}" data-source="${s.id}" ${canSelect||canCapture?'data-legal-option="'+(canCapture?'capture':'select')+'"':''} ${teaching&&!canSelect&&!canCapture?'disabled':''} aria-label="Player ${owner+1} ${p.color} ship ${p.size} at ${s.name}" ${canSelect||canCapture?'aria-description="'+(canCapture?'Legal capture. Click to take this ship.':'Legal actions available. Click to choose one.')+'"':''}>${pyramid(p,false,owner)}</button>`;
+      return `<button class="piece-button ${!turnFrame&&source?.system===s.id&&source.ship===j?'picked':''} ${canSelect||canCapture?'learn-option':''} ${canCapture?'learn-capture':''} ${markedMove?.system===s.id&&markedMove.ship===j?'previous-move':''}" data-ship="${j}" data-source="${s.id}" ${canSelect||canCapture?'data-legal-option="'+(canCapture?'capture':'select')+'"':''} ${teaching&&!canSelect&&!canCapture?'disabled':''} aria-label="Player ${owner+1} ${p.color} ship ${p.size} at ${s.name}" ${canSelect||canCapture?'aria-description="'+(canCapture?'Legal capture. Click to take this ship.':'Legal actions available. Click to choose one.')+'"':''}>${pyramid(p,false,owner)}</button>`;
     }).join('')}</div>`).join('')}</div></div><div class="system-meta">${s.homeworld===undefined?'FRONTIER':`PLAYER ${s.homeworld+1} HOMEWORLD`}${destination?'<span>MOVE HERE ↗</span>':guide?.buildSystems.has(s.id)&&!source?'<span class="learn-build-label">BUILD HERE +</span>':''}</div>${catastrophes.filter(c=>c.system===s.id).map(c=>`<button class="system-catastrophe ${teaching?'optional-catastrophe':''}" data-cat="${c.color}" data-cat-system="${c.system}" aria-label="${c.color} catastrophe at ${c.name}" ${inputLocked?'disabled':''}>${teaching?'Optional · ':'✹ '}${c.color} catastrophe · ${c.count}</button>`).join('')}</article>`;
   }).join('')}
-  </div></section><div class="board-overlay">${actionMenu}${!choosingMode?playerPlate(0,phase,boardState)+playerPlate(1,phase,boardState):''}<p id="notice" class="board-notice" role="status" aria-live="polite">${frame?'':boardNotice()}</p>${botError?`<button id="retry-bot" class="board-retry">Retry ${botName()}</button>`:''}${coinIntro(phase)}${!draft&&!choosingMode&&!frame?`<button id="last-move" aria-pressed="${!!markedMove}" ${!previousMove?'disabled':''} title="Highlight the opponent’s last completed action for three seconds">Highlight last opponent move</button>`:''}<button id="view-toggle" class="view-toggle" aria-label="Tabletop perspective" aria-pressed="${tableView}" title="Switch between overhead and tabletop views">${tableView?'▦ Overhead':'◈ Table view'}</button></div></section>
-  <aside class="sidebar" aria-label="Game sidebar">${controls}${frame?'':learningCue()}<section class="bank" aria-label="Piece bank"><div class="bank-heading"><h2>THE BANK</h2><span>${bank.length} PIECES</span></div><p>Click a pyramid to bring it into play.</p>${colors.map(color=>`<div class="bank-color ${color}"><h3>${color}<span>${{red:'CAPTURE',yellow:'MOVE',green:'BUILD',blue:'TRADE'}[color]}</span></h3><div class="bank-row">${sizes.map(size=>{
+  </div></section><div class="board-overlay">${actionMenu}${!choosingMode?playerPlate(0,phase,boardState)+playerPlate(1,phase,boardState):''}<p id="notice" class="board-notice" role="status" aria-live="polite">${turnFrame?escape(turnFrame.description+(markedMove&&!systems.some(s=>s.id===markedMove.system)?' · system removed':'')):frame?'':boardNotice()}</p>${botError&&!turnFrame?`<button id="retry-bot" class="board-retry">Retry ${botName()}</button>`:''}${coinIntro(phase)}${!draft&&!choosingMode&&!frame?`<button id="last-move" aria-pressed="${!!lastTurnReplay}" ${!lastTurnReplay&&(!previousTurn||locked())?'disabled':''} title="Replay the opponent’s last completed turn and hold the final highlight for three seconds">Highlight last opponent move</button>`:''}<button id="view-toggle" class="view-toggle" aria-label="Tabletop perspective" aria-pressed="${tableView}" title="Switch between overhead and tabletop views">${tableView?'▦ Overhead':'◈ Table view'}</button></div></section>
+  <aside class="sidebar" aria-label="Game sidebar">${controls}${frame||turnFrame?'':learningCue()}<section class="bank" aria-label="Piece bank"><div class="bank-heading"><h2>THE BANK</h2><span>${bank.length} PIECES</span></div><p>Click a pyramid to bring it into play.</p>${colors.map(color=>`<div class="bank-color ${color}"><h3>${color}<span>${{red:'CAPTURE',yellow:'MOVE',green:'BUILD',blue:'TRADE'}[color]}</span></h3><div class="bank-row">${sizes.map(size=>{
     const p={color,size},count=bank.filter(b=>b.color===color&&b.size===size).length;
     const recommended=suggested?.color===color&&suggested.size===size;
     let available=false;try {available=!inputLocked&&(draft?!!placeSetupPiece({pieces:draft,player:setupPlayer},p):legal(state,bankAction(state,selected,p,source,intent)));} catch { /* Not a legal bank choice. */ }
@@ -476,10 +494,8 @@ function render():void {
   <dialog id="rules"><h2>Your fleet. Your universe.</h2><p><b>Build:</b> click a system, then the smallest available bank piece of a color you already own there. You need green power.</p><p><b>Travel:</b> click your ship, then a connected system. Systems connect when their stars share no sizes. You need yellow power.</p><p><b>Trade:</b> click your ship, then Trade, then a different bank color of exactly the same size. You need blue power.</p><p><b>Discover a new star:</b> click your ship, Travel, a bank pyramid for the new star. It appears automatically in its star-size row. You need yellow power.</p><p><b>Capture:</b> click an enemy ship. You need red power and an equal or larger ship in that system.</p><p><b>Sacrifice:</b> click your ship, then Sacrifice. Instead of a basic action, gain its pip count in actions of its color anywhere you still have ships.</p><p><b>Catastrophe:</b> whenever any system has four or more pieces of one color, its catastrophe button appears on that system, even if you have no ships there. Count stars and both fleets. The active player may choose to remove that color. If the last star is removed, every ship there is destroyed; a surviving binary-star half protects other colors. Optional and free at any point in your turn.</p><p>Power comes from stars or your own local ships, never enemy ships. Confirm with End turn. An empty or destroyed homeworld loses at turn end. Undo works until you confirm. Systems have fixed positions. Same-size stars share a horizontal row; travel still depends on star sizes, not physical distance.</p><p>Based on Homeworlds Rules13, pp. 4–12. Game: John Cooper. Pyramid system: Andrew Looney. Unofficial implementation.</p><p>Quux Bot: original engine by Arthur O’Dwyer. <a href="./quux-LICENSE.txt" target="_blank" rel="noopener">License</a> · <a href="https://github.com/Quuxplusone/Homeworlds" target="_blank" rel="noopener">Engine source</a>.</p><button id="close-rules">Back to space</button></dialog></main>`;
   bindBoard();bindTools();
   document.querySelector('#last-move')?.addEventListener('click',()=>{
-    if(!previousMove)return;
-    clearMoveHighlight();moveHighlightUntil=Date.now()+3000;
-    if(!systems.some(s=>s.id===previousMove.system))notice=`Opponent: ${previousMove.description} (system removed)`;
-    render();moveHighlightTimer=setTimeout(clearMoveHighlight,3000);
+    if(lastTurnReplay){clearMoveHighlight();render();return;}
+    if(previousTurn&&!locked())startLastTurnReplay(previousTurn);
   });
   document.querySelector('#play-local')!.addEventListener('click',()=>beginSetup('local'));
   document.querySelector('#play-quux')!.addEventListener('click',()=>beginSetup('quux'));
@@ -551,7 +567,7 @@ function render():void {
     target?.classList.add('mentor-recommended');
     if(target){target.dataset.moveAdvice='recommended';target.setAttribute('aria-description',suggestedMove.text);}
   }
-  scheduleBot();scheduleMentor();
+  if(!lastTurnReplay){scheduleBot();scheduleMentor();}
   if(over&&!draft&&announcedResult!==`${state.turn}:${state.outcome}`){announcedResult=`${state.turn}:${state.outcome}`;document.querySelector<HTMLDialogElement>('#result')!.showModal();}
 }
 function bindBoard():void {
@@ -650,6 +666,6 @@ function bindTools():void {
 document.addEventListener('keydown',event=>{
   if(replayIndex!==null&&!document.querySelector('dialog[open]')&&!(event.target instanceof HTMLInputElement)&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();seekReplay(replayIndex+(event.key==='ArrowLeft'?-1:1));return;}
   if(learningFlow?.screen==='walkthrough'&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();changeLesson(event.key==='ArrowLeft'?-1:1);return;}
-  if(event.key==='Escape'&&!document.querySelector('dialog[open]')){source=null;intent='build';render();}
+  if(event.key==='Escape'&&!document.querySelector('dialog[open]')){if(lastTurnReplay){clearMoveHighlight();render();return;}source=null;intent='build';render();}
 });
 if(introStartedAt!==null)advanceIntro();else render();

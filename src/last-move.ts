@@ -1,5 +1,6 @@
-import {applyAction,createInitialState,type Player} from './game';
+import {applyAction,createInitialState,type Player,type GameState,type Action} from './game';
 import type {Session} from './session';
+import {createLayout,layoutAfter,type MapLayout} from './layout';
 
 /** Replay identity alongside the rules, so identical ships and shifted indexes
  * cannot make the highlight point at the wrong piece. */
@@ -41,4 +42,29 @@ export function lastOpponentMove(session:Session,viewer:Player):{system:string;s
  if(!previous)return null;
  for(const [system,list] of ids){const ship=previous.id===null?-1:list.indexOf(previous.id);if(ship>=0)return {system,ship,description:previous.description};}
  return {system:previous.system,ship:null,description:previous.description};
+}
+
+export interface LastTurnFrame {state:GameState;layout:MapLayout;action:Action|null;description:string}
+export interface LastTurnReplay {frames:LastTurnFrame[];mark:ReturnType<typeof lastOpponentMove>;actor:Player}
+/** Historical snapshots are isolated from the live game, including any staged viewer actions. */
+export function lastOpponentTurn(session:Session,viewer:Player):LastTurnReplay|null {
+ let state=createInitialState(session.opening,session.starter),layout=createLayout(session.opening);
+ let frames:LastTurnFrame[]=[{state,layout,action:null,description:'Starting position'}];
+ let result:LastTurnReplay|null=null,completedIndex=-1;
+ for(const [index,action] of session.actions.entries()){
+  const actor=state.player,next=applyAction(state,action);
+  layout=layoutAfter(layout,state,action,next);
+  const system='system' in action?state.systems.find(s=>s.id===action.system)?.name:undefined;
+  const description=action.type==='end'?(frames.length===1?'Passed turn':'Turn complete'):
+   action.type[0].toUpperCase()+action.type.slice(1)+(system?' at '+system:'');
+  state=next;
+  frames.push({state,layout,action,description});
+  if(action.type==='end'){
+   if(actor!==viewer){result={frames,mark:null,actor};completedIndex=index;}
+   frames=[{state,layout,action:null,description:'Starting position'}];
+  }
+ }
+ // A pass must not highlight an unrelated move from an earlier turn.
+ if(result&&result.frames.length>2)result.mark=lastOpponentMove({...session,actions:session.actions.slice(0,completedIndex+1)},viewer);
+ return result;
 }
