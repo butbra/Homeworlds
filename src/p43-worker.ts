@@ -13,7 +13,7 @@ self.addEventListener('message',async(event:MessageEvent<P43Request>)=>{
    return value;
   };
   let result:string;
-  if(kind==='setup')result=call('setup-policy',text,player);
+  if(kind==='setup')result=call(`setup-tied-${crypto.getRandomValues(new Uint32Array(1))[0]}`,text,player);
   else if(kind==='inspect')result=JSON.stringify(call('inspect',text,player));
   else {
    const visits=new Map<string,number>();

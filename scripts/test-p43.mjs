@@ -31,3 +31,27 @@ for(const level of [1,2,3,4,5,6,7,8,9]){
 const weakChoices=new Set(Array.from({length:12},(_,seed)=>call('choose-level-1-'+seed,position,0,key).move));
 assert.ok(weakChoices.size>1,'Level 1 should vary its legal moves');
 assert.throws(()=>{const bad=call('choose-level-0-42',position,0,key);if(bad.error)throw Error(bad.error);});
+
+ // Both fortress color/size assignments have exactly the same frozen score.
+ const openings=new Set(Array.from({length:24},(_,seed)=>call('setup-tied-'+seed,'',0)));
+ assert.equal(openings.size,2,'P43 should vary its highest-rated opening');
+ for(const home of openings){
+  assert.match(home,/^\w+ \(0, (?:y2b3|b3y2|y3b2|b2y3)\) g3-$/);
+ }
+ // For every possible enemy star size pair, the sampled choice must have
+ // the same opening-policy score as the original deterministic selection.
+ function openingScore(home,enemy){
+  const stars=home.match(/\([01], ([rygb][123])([rygb][123])\)/).slice(1);
+  const y=Number(stars.find(p=>p[0]==='y')[1]),b=Number(stars.find(p=>p[0]==='b')[1]);
+  const other=enemy.match(/\([01], ([rygb][123])([rygb][123])\)/).slice(1);
+  const overlap=Number(other.some(p=>Number(p[1])===y))+Number(other.some(p=>Number(p[1])===b));
+  return (y!==1&&b!==1?4:0)+(overlap===1?1.5:0)-(y===1&&other.includes('y1')?4:0)-(b===1&&other.includes('b1')?4:0);
+ }
+ for(let a=1;a<=3;a++)for(let b=1;b<=3;b++){
+  const enemy='Other (1, y'+a+'b'+b+') -g3\n';
+  const reference=call('setup-policy',enemy,0);
+  for(let seed=0;seed<6;seed++){
+   const chosen=call('setup-tied-'+seed,enemy,0);
+   assert.equal(openingScore(chosen,enemy),openingScore(reference,enemy));
+  }
+ }

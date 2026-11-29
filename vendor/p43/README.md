@@ -7,3 +7,6 @@ Build locally with Emscripten 4.0.10 installed and sourced: `bash scripts/build-
 
 ## Difficulty
 Level 10 uses the original frozen policy (2500 ms, depth 8, original weights and history). Levels 1–9 use shorter search budgets and shallower maximum depths; levels 1–6 additionally sometimes choose weaker legal complete turns from a bounded sample ranked by the P43 static evaluator. Levels are user-facing settings, not measured Elo equivalents to Quux. Opening selection and full-strength analysis are unchanged.
+
+## Website opening variety
+The browser samples uniformly from legal openings tied at the maximum of the frozen P43 setup-policy score (yellow and blue stars of distinct sizes, large green ship; original fortress preference and opponent-size/monopoly adjustments). The native deterministic setup command remains available and unchanged. Equal heuristic ratings do not prove equal win rates. Quux already chooses randomized legal openings using its original setup routine.

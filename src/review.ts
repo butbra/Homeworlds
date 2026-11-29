@@ -57,3 +57,16 @@ export function northWinEstimate(review:PositionReview,actor:Player):number {
 export function decodeReviewPoint(text:string,actor:Player):number {
  return northWinEstimate(decodePositionReview(text),actor);
 }
+
+/** Match each replay action to its own completed turn's resulting position.
+ * Intermediate sacrifice/catastrophe actions must not show stale odds from
+ * the preceding turn, nor the final resignation of an unconfirmed turn. */
+export function resultingTurnPoint(review:GameReview,frameIndex:number):ReviewPoint|undefined {
+ const exact=review.points.find(point=>point.frame===frameIndex);
+ if(exact)return exact;
+ const frame=review.frames[frameIndex];
+ if(!frame||frame.actor===null)return undefined;
+ return review.points.find(point=>point.frame>frameIndex&&
+   point.label===`Turn ${frame.completedTurns+1}`&&
+   review.frames[point.frame].actor===frame.actor);
+}

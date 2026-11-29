@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {createGameReview,decodeReviewPoint,northWinEstimate,evaluationKey,readReviewCache,applyReviewCache} from './review';
+import {createGameReview,decodeReviewPoint,northWinEstimate,evaluationKey,readReviewCache,applyReviewCache,resultingTurnPoint} from './review';
 import {newSession,replay} from './session';
 import {coachPosition} from './coach';
 
@@ -61,5 +61,27 @@ describe('post-game review',()=>{
    expect(estimate).toBe(request.player===0?73:27);
   }
   expect(()=>decodeReviewPoint('{}',0)).toThrow();
+ });
+});
+
+describe('resulting turn odds',()=>{
+ it('uses the final board of the same turn for every action in a sacrifice sequence',()=>{
+  const session=game();
+  session.actions.splice(4,2,{type:'sacrifice',system:'north',ship:0},{type:'build',system:'north',color:'green'},{type:'build',system:'north',color:'green'},{type:'end'},{type:'end'});
+  const review=createGameReview(session);
+  const expected=['Start','Turn 1','Turn 2','Turn 3','Turn 3','Turn 3','Turn 4','Result'];
+  expect(review.frames.map((_,i)=>resultingTurnPoint(review,i)?.label)).toEqual(expected);
+  for(const i of [3,4,5]){
+   const point=resultingTurnPoint(review,i)!;
+   expect(point.frame).toBe(5);
+   expect(point.request?.text).toBe(coachPosition(review.frames[5].state));
+   expect(point.request?.player).toBe(0);
+  }
+ });
+ it('does not assign the resignation result or previous turn to unconfirmed actions',()=>{
+  const session=game();session.actions.splice(4,session.actions.length-4,{type:'discover',system:'north',ship:1,star:{color:'red',size:2}},{type:'resign'});
+  const review=createGameReview(session);
+  expect(resultingTurnPoint(review,3)).toBeUndefined();
+  expect(resultingTurnPoint(review,4)?.label).toBe('Result');
  });
 });
