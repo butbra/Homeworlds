@@ -6,6 +6,9 @@ test('last move marks the exact opponent ship for three seconds and fleets stay 
  await page.goto('/');await page.getByRole('button',{name:'Resume saved game'}).click();
  const button=page.getByRole('button',{name:'Highlight last opponent move',exact:true});
  await button.click();
+ await expect(page.getByRole('button',{name:'Player 1 green ship 1 at North homeworld',exact:true})).toHaveCount(0);
+ await expect(page.locator('.status')).toContainText('Starting position');
+ await expect(page.getByRole('button',{name:'End turn',exact:true})).toBeDisabled();
  await expect(page.locator('.previous-move')).toHaveCount(1);
  await expect(page.getByRole('button',{name:'Player 1 green ship 1 at North homeworld',exact:true})).toHaveClass(/previous-move/);
  await expect(button).toHaveAttribute('aria-pressed','true');
@@ -87,4 +90,23 @@ test('a crowded map fits every viewport and cannot scroll, with usable action co
   await expect(page.locator('.system .table-mesh').first()).toBeHidden();
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
  }
+});
+
+test('last-turn replay animates multiple actions and restores staged live moves',async({page})=>{
+ const saved={version:1,opening:[{stars:[{color:'yellow',size:1},{color:'blue',size:3}],shipColor:'green'},{stars:[{color:'red',size:2},{color:'blue',size:1}],shipColor:'green'}],actions:[{type:'build',system:'north',color:'green'},{type:'end'},{type:'end'},{type:'sacrifice',system:'north',ship:1},{type:'build',system:'north',color:'green'},{type:'end'},{type:'build',system:'south',color:'green'}]};
+ await page.addInitScript(value=>localStorage.setItem('homeworlds.session.v1',JSON.stringify(value)),saved);
+ await page.goto('/');await page.getByRole('button',{name:'Resume saved game'}).click();
+ const before=await page.evaluate(()=>localStorage.getItem('homeworlds.session.v1'));
+ const south=page.locator('[data-system=south] .fleet[data-player="1"] button');
+ const north=page.locator('[data-system=north] .fleet[data-player="0"] button');
+ expect(await south.count()).toBe(2);
+ await page.locator('#last-move').click();
+ await expect(south).toHaveCount(1);await expect(north).toHaveCount(2);
+ await expect(page.locator('.status')).toContainText('Sacrifice');await expect(north).toHaveCount(1);
+ await expect(page.locator('.status')).toContainText('Build');await expect(north).toHaveCount(2);
+ await expect(page.locator('.previous-move')).toHaveCount(1);
+ await expect(south).toHaveCount(2,{timeout:4500});
+ await expect(page.locator('.previous-move')).toHaveCount(0);
+ await expect(page.locator('#undo')).toBeEnabled();
+ expect(await page.evaluate(()=>localStorage.getItem('homeworlds.session.v1'))).toBe(before);
 });
