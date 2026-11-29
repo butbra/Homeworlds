@@ -33,7 +33,7 @@ export function decodeSession(text: string): Session {
   if (!value || value.version !== 1 || !Array.isArray(value.opening) || !Array.isArray(value.actions) || value.actions.length > 10000) throw Error('Unsupported or invalid save file.');
   for (const action of value.actions) checkAction(action);
   const starter=value.starter??0,mode=value.mode??'local';
-  if((starter!==0&&starter!==1)||(mode!=='local'&&mode!=='quux'&&mode!=='practice'&&mode!=='learning'))throw Error('Invalid game mode or starting player.');
+  if((starter!==0&&starter!==1)||(mode!=='local'&&mode!=='quux'&&mode!=='practice'&&mode!=='learning'&&mode!=='p43'))throw Error('Invalid game mode or starting player.');
   if(value.humanPlayer!==undefined&&value.humanPlayer!==0&&value.humanPlayer!==1)throw Error('Invalid human player.');
   if(value.difficulty!==undefined&&!validDifficulty(value.difficulty))throw Error('Invalid Quux difficulty.');
   let session:Session={version:1,opening:value.opening,actions:value.actions,starter,mode,...(isBotMode(mode)?{humanPlayer:value.humanPlayer??(mode==='quux'?0:humanPlayer),difficulty:value.difficulty??(mode==='learning'?4:10)}:{})};

@@ -87,3 +87,21 @@ test('an earlier North-human bot save migrates and announces a real catastrophe 
  await page.reload();await page.getByRole('button',{name:'Resume saved game'}).click();
  await expect(page.locator('#result-title')).toHaveText('Quux Bot wins');
 });
+
+test('Brandon Bot P43 can set up, play a complete turn, and resume',async({page})=>{
+ test.setTimeout(90000);
+ await coin(page,1);await page.goto('/');
+ await expect(page.getByRole('button',{name:'Quux Bot',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Brandon Bot (P43)',exact:true}).click();
+ await page.clock.fastForward(6200);await home(page);
+ await expect(page.locator('.status')).toHaveText('Turn 1 · You',{timeout:30000});
+ await expect(page.locator('.player-nameplate.north strong')).toHaveText('Brandon Bot (P43)');
+ await bank(page,'green',1).click();await page.getByRole('button',{name:'End turn',exact:true}).click();
+ await expect(page.locator('.status')).toHaveText('Turn 3 · You',{timeout:30000});
+ const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('homeworlds.session.v1')!));
+ expect(saved).toMatchObject({mode:'p43',starter:1,humanPlayer:1,difficulty:10});
+ expect(saved.actions.at(-1).type).toBe('end');
+ await page.reload();await page.getByRole('button',{name:'Resume saved game'}).click();
+ await expect(page.locator('.status')).toHaveText('Turn 3 · You');
+ await expect(page.locator('.player-nameplate.north strong')).toHaveText('Brandon Bot (P43)');
+});
