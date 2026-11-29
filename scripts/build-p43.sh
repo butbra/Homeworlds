@@ -18,7 +18,7 @@ for name in ("bot.cc","bot.h","main.cc"):
 PY
 em++ -std=c++17 -O3 -fexceptions --no-entry \
   -Ivendor/quux -Ibuild/p43-source \
-  build/p43-source/bot.cc vendor/p43/web_bridge.cc \
+  vendor/p43/analysis_bridge.cc vendor/p43/web_bridge.cc \
   vendor/quux/{AllMoves,ApplyMove,GameState,PieceCollection,PlanetNames,SingleAction,StarSystem,WholeMove,mprintf,AIMove,AIStaticEval}.cc \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web,worker,node \
   -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=536870912 -sSTACK_SIZE=8388608 \

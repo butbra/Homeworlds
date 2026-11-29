@@ -1,13 +1,13 @@
 import {applyAction,createInitialState,type Action,type GameState,type Player} from './game';
 import {createLayout,layoutAfter,type MapLayout} from './layout';
-import {coachPosition,coachSeparator,decodeAnalysis,describeTurn,type PositionReview} from './coach';
+import {coachPosition,decodePositionReview,describeTurn,type PositionReview} from './coach';
 import type {Session} from './session';
 
 export interface ReplayFrame {state:GameState;layout:MapLayout;action:Action|null;actor:Player|null;description:string;completedTurns:number}
 export interface ReviewPoint {frame:number;label:string;north:number|null;error?:boolean;request?:{text:string;player:Player}}
 export interface GameReview {frames:ReplayFrame[];points:ReviewPoint[]}
 
-export const reviewCacheKey='homeworlds.review.v1';
+export const reviewCacheKey='homeworlds.review.p43.v2';
 /** A score is reusable only for precisely the same positions and mover. */
 export function evaluationKey(point:ReviewPoint):string|undefined {
  return point.request?JSON.stringify([point.request.player,point.request.text]):undefined;
@@ -23,7 +23,7 @@ export function applyReviewCache(review:GameReview,cache:ReadonlyMap<string,numb
 
 /** Reconstruct exact board and map snapshots without changing the saved game. */
 export function createGameReview(session:Session):GameReview {
- let state=createInitialState(session.opening,session.starter),layout=createLayout(session.opening),turnStart=state,completedTurns=0,turnHasAction=false;
+ let state=createInitialState(session.opening,session.starter),layout=createLayout(session.opening),completedTurns=0,turnHasAction=false;
  const frames:ReplayFrame[]=[{state,layout,action:null,actor:null,description:'Starting position — both homeworlds confirmed.',completedTurns}];
  const points:ReviewPoint[]=[{frame:0,label:'Start',north:50}];
  for(const action of session.actions){
@@ -40,24 +40,20 @@ export function createGameReview(session:Session):GameReview {
   if(state.outcome!=='playing'){
    points.push({frame:frames.length-1,label:action.type==='end'?`Turn ${completedTurns}`:'Result',north:state.outcome==='draw'?50:state.outcome===0?100:0});
   }else if(action.type==='end'){
-   // The candidate is the actual resulting board; Quux's best alternative is
-   // not used as a proxy for the move that was really played.
-   points.push({frame:frames.length-1,label:`Turn ${completedTurns}`,north:null,request:{text:coachPosition(turnStart)+coachSeparator+coachPosition(state),player:actor}});
-   turnStart=state;
+   // Evaluate the actual resulting board, not a hypothetical best move.
+   points.push({frame:frames.length-1,label:`Turn ${completedTurns}`,north:null,request:{text:coachPosition(state),player:actor}});
   }
  }
  return {frames,points};
 }
 
-/** Convert Quux's heuristic points to illustrative, NOT calibrated odds.
- * The player who just moved is the evaluator's perspective. A verified
- * immediate winning reply overrides the static score. */
+/** P43 static score, fitted on archived decisive games. An immediate legal
+ * winning reply overrides the curve. This is not a guarantee or a human-skill model. */
+export const p43ProbabilityScale=251.29126877073318;
 export function northWinEstimate(review:PositionReview,actor:Player):number {
- const own=review.outcome===actor?100:review.outcome===1-actor?0:review.outcome===2?50:review.losesNext?2:Math.max(1,Math.min(99,Math.round(100/(1+Math.exp(-review.score/160)))));
+ const own=review.outcome===actor?100:review.outcome===1-actor?0:review.outcome===2?50:review.losesNext?1:Math.max(1,Math.min(99,Math.round(100/(1+Math.exp(-review.score/p43ProbabilityScale)))));
  return actor===0?own:100-own;
 }
 export function decodeReviewPoint(text:string,actor:Player):number {
- const candidate=decodeAnalysis(text).candidate;
- if(!candidate)throw Error('Quux did not evaluate the played position.');
- return northWinEstimate(candidate,actor);
+ return northWinEstimate(decodePositionReview(text),actor);
 }

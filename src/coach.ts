@@ -14,6 +14,11 @@ export function coachPosition(state:GameState):string {
 export function coachRequest(start:GameState,staged?:GameState):string {
   return coachPosition(start)+(staged?coachSeparator+coachPosition(applyAction(staged,{type:'end'})):'');
 }
+export function decodePositionReview(text:string):PositionReview {
+ const r=JSON.parse(text) as PositionReview;
+ if(!r||!Number.isFinite(r.score)||![-1,0,1,2].includes(r.outcome)||typeof r.losesNext!=='boolean'||typeof r.winningReply!=='string')throw Error('Invalid position analysis.');
+ return r;
+}
 export function decodeAnalysis(text:string):CoachAnalysis {
   const data=JSON.parse(text) as CoachAnalysis;
   const review=(r:PositionReview)=>r&&Number.isFinite(r.score)&&[-1,0,1,2].includes(r.outcome)&&typeof r.losesNext==='boolean'&&typeof r.winningReply==='string';
@@ -22,13 +27,13 @@ export function decodeAnalysis(text:string):CoachAnalysis {
 }
 /** A transparent heuristic scale, not a probability or a solved-game value.
  * Wins/losses and one-turn threats take precedence over the static score gap. */
-export function moveRating(best:PositionReview,candidate:PositionReview,player:Player):number {
+export function moveRating(best:PositionReview,candidate:PositionReview,player:Player,scale=40):number {
   if(candidate.outcome===player)return 10;
   if(candidate.outcome===1-player)return 1;
   if(candidate.outcome===2)return best.outcome===player?3:5;
   if(candidate.losesNext)return 2;
   const gap=Math.max(0,best.score-candidate.score);
-  const score=Math.max(2,10-Math.ceil(8*gap/(gap+40)));
+  const score=Math.max(2,10-Math.ceil(8*gap/(gap+scale)));
   return best.outcome===player?Math.min(5,score):score;
 }
 
@@ -64,7 +69,7 @@ export function describeTurn(start:GameState,actions:Action[]):string[] {
     }
     state=after;
   }
-  return steps.length?steps:['Pass this turn. Quux did not select an active move.'];
+  return steps.length?steps:['Pass this turn. The engine did not select an active move.'];
 }
 
 function access(state:GameState,player:Player,color:Color):number {
@@ -76,8 +81,8 @@ export function explainTurn(start:GameState,actions:Action[],review:PositionRevi
   if(review.outcome===player)notes.push('This turn wins the game when confirmed.');
   else if(review.outcome===enemy)notes.push('Ending here loses the game because your homeworld is destroyed or has none of your ships.');
   else if(review.outcome===2)notes.push('Both homeworlds are eliminated, so ending here draws the game.');
-  else if(review.losesNext)notes.push('Quux found a winning reply for your opponent next turn. Ending here leaves a one-turn loss.');
-  else notes.push('Quux found no immediate winning reply for your opponent. That checks the next turn, not every future threat.');
+  else if(review.losesNext)notes.push('The analysis found a winning reply for your opponent next turn. Ending here leaves a one-turn loss.');
+  else notes.push('The analysis found no immediate winning reply for your opponent. That checks the next turn, not every future threat.');
 
   const count=(s:GameState,p:Player)=>s.systems.reduce((n,x)=>n+x.ships.filter(ship=>ship.owner===p).length,0);
   const ownDelta=count(after,player)-count(start,player),enemyDelta=count(after,enemy)-count(start,enemy);
@@ -112,5 +117,5 @@ export function describeReply(after:GameState,review:PositionReview):string[] {
   if(!review.losesNext||!review.winningReply)return [];
   const next={...after,systems:after.systems.filter(s=>s.stars.length>0)};
   try {return describeTurn(next,quuxActions(next,review.winningReply));}
-  catch {return ['Quux found a legal winning reply, but its steps could not be displayed.'];}
+  catch {return ['The analysis found a legal winning reply, but its steps could not be displayed.'];}
 }

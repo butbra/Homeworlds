@@ -13,3 +13,12 @@ assert.equal(result.outcome,-1);
 assert.equal(call('key',result.state,1),result.key);
 assert.ok(result.depth>=1);
 console.log('P43 WASM smoke test passed:',result.move);
+
+const inspection=call('inspect',position,0);
+assert.ok(Math.abs(inspection.score-result.root_evaluation)<1e-6,'analysis uses the exact P43 root evaluator');
+assert.equal(inspection.outcome,-1);
+assert.equal(inspection.losesNext,false);
+const opposite=call('inspect',position,1);
+assert.ok(Math.abs(inspection.score+opposite.score)<1e-6,'P43 board score must be zero-sum');
+const terminal=call('inspect','N0 (0, r2g3) b3-\nN1 (1, b1g3) -\n',0);
+assert.equal(terminal.outcome,0);assert.equal(terminal.losesNext,false);
