@@ -26,6 +26,43 @@ extern "C" const char* p43_call(const char* kind, const char* position, int play
           <<",\"winningReply\":"<<quote(threatened?reply.toString():"")<<"}";
         result=out.str();return result.c_str();
     }
+    // Sample only exact ties in the frozen preferred_homeworld ranking.
+    // The native benchmark setup-policy command and playing search are unchanged.
+    if(std::string(kind).rfind("setup-tied-",0)==0) {
+        unsigned seed=0;
+        std::istringstream in(std::string(kind).substr(11));
+        GameState partial;
+        if(!(in>>seed)||in.peek()!=EOF||(player!=0&&player!=1)||
+           !partial.scan(position)||partial.homeworldOf(player)) {
+            result="{\"error\":\"Invalid P43 opening request\"}";return result.c_str();
+        }
+        const auto* enemy=partial.homeworldOf(1-player);
+        std::vector<StarSystem> best;
+        double best_score=-1e9;
+        for(Size y=SMALL;y<=LARGE;++y)for(Size b=SMALL;b<=LARGE;++b) {
+            if(y==b)continue;
+            StarSystem proposal(player==0?"Alpha":"Beta");
+            proposal.homeworldOf=player;
+            proposal.star.insert(YELLOW,y);proposal.star.insert(BLUE,b);
+            proposal.ships[player].insert(GREEN,LARGE);
+            if(!partial.stash.contains(proposal.pieceCollection()))continue;
+            double score=(y!=SMALL&&b!=SMALL?4.0:0.0);
+            if(enemy){
+                const int overlap=(enemy->star.numberOf(y)>0)+(enemy->star.numberOf(b)>0);
+                if(overlap==1)score+=1.5;
+                if(y==SMALL&&enemy->star.numberOf(YELLOW,SMALL))score-=4;
+                if(b==SMALL&&enemy->star.numberOf(BLUE,SMALL))score-=4;
+            }
+            if(score>best_score){best.clear();best_score=score;}
+            if(score==best_score)best.push_back(proposal);
+        }
+        if(best.empty()){
+            result="{\"error\":\"No legal P43 opening remains\"}";return result.c_str();
+        }
+        std::mt19937 rng(seed);
+        const auto& chosen=best[std::uniform_int_distribution<size_t>(0,best.size()-1)(rng)];
+        result=quote(chosen.toString());return result.c_str();
+    }
     std::string command(kind);
     int level=10;
     unsigned seed=0;
