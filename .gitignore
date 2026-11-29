@@ -6,3 +6,7 @@ coverage/
 .npm-cache/
 playwright-report/
 test-results/
+
+# Generated P43 WebAssembly output and expanded frozen source
+/build/p43-source/
+/public/p43/

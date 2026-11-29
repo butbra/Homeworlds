@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import create from '../public/p43/p43.mjs';
+const engine=await create({wasmBinary:await readFile(new URL('../public/p43/p43.wasm',import.meta.url))});
+const call=(kind,position,player,history='')=>JSON.parse(engine.ccall('p43_call','string',['string','string','number','string'],[kind,position,player,history]));
+const position='N0 (0, r2g3) b3-\nN1 (1, b1g3) -y3\n';
+const key=call('key',position,0);
+assert.equal(key,'0|BI\\|IJf|');
+assert.match(call('setup-policy','',0),/^\w+ \(0, [rygb][123][rygb][123]\) [rygb]3-$/);
+const result=call('choose-policy43',position,0,key);
+assert.ok(typeof result.move==='string'&&result.move.length>0,JSON.stringify(result));
+assert.equal(result.outcome,-1);
+assert.equal(call('key',result.state,1),result.key);
+assert.ok(result.depth>=1);
+console.log('P43 WASM smoke test passed:',result.move);
