@@ -13,7 +13,7 @@ test('opponent chooser offers a person or the real Quux Bot',async({page})=>{
  await coin(page,1);await page.goto('/');
  await expect(page.getByRole('heading',{name:'Choose your opponent'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Another player',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Quux Bot',exact:true}).click();await page.clock.fastForward(6200);await home(page);
+ await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Quux Bot',exact:true}).click();await page.getByRole('button',{name:'Start game',exact:true}).click();await page.clock.fastForward(6200);await home(page);
  await expect(page.locator('.status')).toHaveText('Turn 1 · You');
  await expect(page.locator('.player-nameplate.south strong')).toHaveText('You');await expect(page.locator('.player-nameplate.north strong')).toHaveText('Quux Bot');
  await expect(page.locator('[data-system="south"] .fleet[data-player="1"] .piece-button')).toHaveCount(1);
@@ -45,7 +45,7 @@ test('South can set up and move first in a local game and reload keeps the coin 
 });
 
 test('randomized bot-first setup automatically leads to its first gameplay turn',async({page})=>{
- await coin(page,0);await page.goto('/');await page.getByRole('button',{name:'Quux Bot',exact:true}).click();await page.clock.fastForward(6200);
+ await coin(page,0);await page.goto('/');await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Quux Bot',exact:true}).click();await page.getByRole('button',{name:'Start game',exact:true}).click();await page.clock.fastForward(6200);
  await expect(page.locator('.status')).toHaveText('You · Setup');await home(page);
  await expect(page.locator('.status')).toHaveText('Turn 2 · You');
  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('homeworlds.session.v1')!));
@@ -55,7 +55,7 @@ test('randomized bot-first setup automatically leads to its first gameplay turn'
 
 test('bot loading failure can be retried without changing the game',async({page})=>{
  await coin(page,0);await page.route('**/*.wasm',route=>route.abort());
- await page.goto('/');await page.getByRole('button',{name:'Quux Bot',exact:true}).click();await page.clock.fastForward(6200);
+ await page.goto('/');await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Quux Bot',exact:true}).click();await page.getByRole('button',{name:'Start game',exact:true}).click();await page.clock.fastForward(6200);
  await expect(page.getByRole('button',{name:'Retry Quux Bot'})).toBeVisible();
  await expect(bank(page,'green',1)).toBeDisabled();
  await page.unroute('**/*.wasm');await page.getByRole('button',{name:'Retry Quux Bot'}).click();
@@ -65,7 +65,7 @@ test('bot loading failure can be retried without changing the game',async({page}
 
 test('starting a new local game cancels a pending bot request',async({page})=>{
  await coin(page,0);await page.route('**/*.wasm',async route=>{await new Promise(r=>setTimeout(r,1000));await route.continue().catch(()=>{});});
- await page.goto('/');await page.getByRole('button',{name:'Quux Bot',exact:true}).click();await page.clock.fastForward(6200);
+ await page.goto('/');await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Quux Bot',exact:true}).click();await page.getByRole('button',{name:'Start game',exact:true}).click();await page.clock.fastForward(6200);
  await page.getByRole('button',{name:'Game menu'}).click();await page.getByRole('button',{name:'New game',exact:true}).click();
  await page.getByRole('button',{name:'Another player',exact:true}).click();await page.clock.fastForward(6200);
  await page.waitForTimeout(1200);
@@ -91,8 +91,9 @@ test('an earlier North-human bot save migrates and announces a real catastrophe 
 test('Brandon Bot P43 can set up, play a complete turn, and resume',async({page})=>{
  test.setTimeout(90000);
  await coin(page,1);await page.goto('/');
+ await page.getByRole('button',{name:'AI bot',exact:true}).click();
  await expect(page.getByRole('button',{name:'Quux Bot',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Brandon Bot (P43)',exact:true}).click();
+ await page.getByRole('button',{name:'Brandon Bot (P43)',exact:true}).click();await page.getByRole('button',{name:'Start game',exact:true}).click();
  await page.clock.fastForward(6200);await home(page);
  await expect(page.locator('.status')).toHaveText('Turn 1 · You',{timeout:30000});
  await expect(page.locator('.player-nameplate.north strong')).toHaveText('Brandon Bot (P43)');
@@ -105,4 +106,30 @@ test('Brandon Bot P43 can set up, play a complete turn, and resume',async({page}
  await page.reload();await page.getByRole('button',{name:'Resume saved game'}).click();
  await expect(page.locator('.status')).toHaveText('Turn 3 · You');
  await expect(page.locator('.player-nameplate.north strong')).toHaveText('Brandon Bot (P43)');
+});
+
+test('AI picker remembers separate difficulty levels and Brandon applies the selected level',async({page})=>{
+ test.setTimeout(90000);
+ await coin(page,1);await page.goto('/');
+ await expect(page.getByRole('button',{name:'Quux Bot',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'AI bot',exact:true}).click();
+ await page.getByLabel('Quux difficulty').filter({visible:true}).fill('3');
+ await page.getByRole('button',{name:'Brandon Bot (P43)',exact:true}).click();
+ await page.getByLabel('Brandon Bot difficulty').fill('2');
+ await page.getByRole('button',{name:'Quux Bot',exact:true}).click();
+ await expect(page.getByLabel('Quux difficulty').filter({visible:true})).toHaveValue('3');
+ await page.getByRole('button',{name:'Brandon Bot (P43)',exact:true}).click();
+ await expect(page.getByLabel('Brandon Bot difficulty')).toHaveValue('2');
+ await page.getByRole('button',{name:'Start game',exact:true}).click();await page.clock.fastForward(6200);await home(page);
+ await expect(page.locator('.status')).toHaveText('Turn 1 · You');
+ await expect(page.locator('[data-bot-level]')).toHaveText('Level 2');
+ await bank(page,'green',1).click();await page.getByRole('button',{name:'End turn',exact:true}).click();
+ await expect(page.locator('.status')).toHaveText('Turn 3 · You',{timeout:30000});
+ const save=await page.evaluate(()=>JSON.parse(localStorage.getItem('homeworlds.session.v1')!));
+ expect(save).toMatchObject({mode:'p43',difficulty:2});
+ await page.reload();await page.getByRole('button',{name:'Resume saved game'}).click();
+ await expect(page.locator('[data-bot-level]')).toHaveText('Level 2');
+ await page.getByRole('button',{name:'Game menu'}).click();
+ await page.getByLabel('Brandon Bot difficulty').fill('7');
+ await expect(page.locator('[data-bot-level]')).toHaveText('Level 7');
 });

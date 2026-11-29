@@ -1,10 +1,10 @@
 export {};
 type Position={text:string;player:number};
-type P43Request={kind:'setup'|'move'|'inspect';text:string;player:number;history:Position[];moduleUrl:string};
+type P43Request={kind:'setup'|'move'|'inspect';text:string;player:number;history:Position[];difficulty:number;moduleUrl:string};
 type Engine={ccall:(name:string,result:string,types:string[],args:(string|number)[])=>string};
 self.addEventListener('message',async(event:MessageEvent<P43Request>)=>{
  try {
-  const {kind,text,player,history,moduleUrl}=event.data;
+  const {kind,text,player,history,difficulty,moduleUrl}=event.data;
   const {default:create}=await import(/* @vite-ignore */ moduleUrl);
   const engine:Engine=await create();
   const call=(command:string,position:string,actor:number,keys='')=>{
@@ -22,7 +22,9 @@ self.addEventListener('message',async(event:MessageEvent<P43Request>)=>{
     visits.set(key,(visits.get(key)??0)+1);
    }
    const keys=Array.from(visits,([key,count])=>Array(count).fill(key)).flat().join('\n');
-   result=call('choose-policy43',text,player,keys).move;
+   const level=Number.isInteger(difficulty)&&difficulty>=1&&difficulty<=10?difficulty:10;
+   const seed=crypto.getRandomValues(new Uint32Array(1))[0];
+   result=call(level===10?'choose-policy43':`choose-level-${level}-${seed}`,text,player,keys).move;
   }
   if(typeof result!=='string'||!result.trim())throw Error('P43 returned an empty or invalid response.');
   self.postMessage({ok:true,result});

@@ -18,7 +18,7 @@ export class P43Client {
  private worker:Worker|null=null;
  private cancel:((error:Error)=>void)|null=null;
  stop():void {this.worker?.terminate();this.worker=null;this.cancel?.(Error('P43 request cancelled.'));this.cancel=null;}
- ask(kind:'setup'|'move'|'inspect',text:string,player:Player,history:Position[]=[]):Promise<string>{
+ ask(kind:'setup'|'move'|'inspect',text:string,player:Player,history:Position[]=[],difficulty=10):Promise<string>{
   this.stop();
   return new Promise((resolve,reject)=>{
    const active=new Worker(new URL('./p43-worker.ts',import.meta.url),{type:'module'});this.worker=active;
@@ -31,10 +31,10 @@ export class P43Client {
    this.cancel=error=>finish(error);
    active.onmessage=event=>event.data.ok?finish(null,event.data.result):finish(Error(event.data.error));
    active.onerror=()=>finish(Error('Could not run P43. Reload the site or retry.'));
-   active.postMessage({kind,text,player,history,moduleUrl:new URL('p43/p43.mjs',document.baseURI).href});
+   active.postMessage({kind,text,player,history,difficulty,moduleUrl:new URL('p43/p43.mjs',document.baseURI).href});
   });
  }
 }
 const playingClient=new P43Client();
 export const stopP43=()=>playingClient.stop();
-export const askP43=(kind:'setup'|'move',text:string,player:Player,history:Position[]=[])=>playingClient.ask(kind,text,player,history);
+export const askP43=(kind:'setup'|'move',text:string,player:Player,history:Position[]=[],difficulty=10)=>playingClient.ask(kind,text,player,history,difficulty);

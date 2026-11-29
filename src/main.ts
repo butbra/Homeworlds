@@ -32,6 +32,12 @@ let mode:GameMode='local';
 let difficulty=10;
 let starter:Player=0;
 let choosingMode=true;
+let opponentStep:'type'|'bot'='type';
+let pendingBot:'quux'|'p43'|'practice'='quux';
+const botLevels:{quux:number;p43:number;practice:number}={quux:10,p43:10,practice:10};
+try {const saved=JSON.parse(localStorage.getItem('homeworlds.bot-levels')??'{}');for(const key of ['quux','p43','practice']as const)if(validDifficulty(saved[key]))botLevels[key]=saved[key];}catch { /* Storage optional. */ }
+function rememberLevel(bot:'quux'|'p43'|'practice',level:number):void {botLevels[bot]=level;try{localStorage.setItem('homeworlds.bot-levels',JSON.stringify(botLevels));}catch{/* Storage optional. */}}
+function selectBot(bot:'quux'|'p43'|'practice'):void {pendingBot=bot;difficulty=botLevels[bot];render();}
 let botBusy=false;
 let botError='';
 let botEpoch=0;
@@ -185,7 +191,7 @@ function beginSetup(nextMode:GameMode):void {
   clearMoveHighlight();
   cancelBot();mode=nextMode;starter=randomStarter();setupPlayer=starter;choosingMode=false;
   if(mode==='learning')difficulty=4;
-  if(mode==='p43')difficulty=10;
+
   draft=[[],[]];announcedResult='';source=null;selected=starter===0?'north':'south';mapLayout=createLayout();
   introStartedAt=Date.now();notice='';saveSetup();advanceIntro();
 }
@@ -199,7 +205,7 @@ function advanceIntro():void {
 }
 function chooseNewGame():void {
   clearMoveHighlight();resetReview();
-  cancelBot();choosingMode=true;draft=[[],[]];source=null;state=createInitialState();mapLayout=createLayout();
+  cancelBot();choosingMode=true;opponentStep='type';draft=[[],[]];source=null;state=createInitialState();mapLayout=createLayout();
   try {const saved=localStorage.getItem(storageKey);resumeSession=saved?decodeSession(saved):null;} catch {resumeSession=null;}
   notice='Choose another player on this device or play Quux Bot. A coin flip chooses who starts.';render();
 }
@@ -226,7 +232,7 @@ function scheduleBot():void {
         await pause(450);if(epoch!==botEpoch)return;
         confirmHomeworld();
       } else {
-        const answer=mode==='p43'?await askP43('move',quuxPosition(state).text,quuxPlayer,p43History(session)):await askQuux('move',quuxPosition(state).text,quuxPlayer,difficulty);
+        const answer=mode==='p43'?await askP43('move',quuxPosition(state).text,quuxPlayer,p43History(session),difficulty):await askQuux('move',quuxPosition(state).text,quuxPlayer,difficulty);
         if(epoch!==botEpoch)return;
         const actions=quuxActions(state,answer); // Entire native turn must validate first.
         for(const action of actions){
@@ -320,8 +326,8 @@ function coachDialog():string {
   }
   return `<dialog id="coach-dialog" aria-labelledby="coach-title"><p class="result-eyebrow">QUUX PRACTICE</p><h2 id="coach-title">${kind==='hint'?'Best turn':'Move review'}</h2>${body}<button id="coach-close">${coachBusy?'Cancel analysis':'Back to board'}</button></dialog>`;
 }
-function difficultyControl(id:string,disabled=false):string {
-  return `<div class="difficulty-control"><label for="${id}">Quux difficulty <output data-difficulty-label>${difficulty} / 10 · ${difficultyLabel(difficulty)}</output></label><input id="${id}" data-difficulty type="range" min="1" max="10" step="1" value="${difficulty}" ${disabled?'disabled':''}><div class="difficulty-ends"><span>Learning</span><span>Full strength</span></div></div>`;
+function difficultyControl(id:string,disabled=false,bot:GameMode=mode):string {
+  return `<div class="difficulty-control"><label for="${id}">${bot==='p43'?'Brandon Bot':'Quux'} difficulty <output data-difficulty-label>${difficulty} / 10 · ${difficultyLabel(difficulty)}</output></label><input id="${id}" data-difficulty type="range" min="1" max="10" step="1" value="${difficulty}" ${disabled?'disabled':''}><div class="difficulty-ends"><span>Learning</span><span>Full strength</span></div></div>`;
 }
 function openLearning(launch:boolean):void {
   if(!launch&&locked())return;
@@ -436,7 +442,7 @@ function playerPlate(player:Player,phase:IntroPhase|null,boardState=state):strin
   else if(draft&&active)detail=botTurn()?'Choosing homeworld…':draft[player].length===3?'Confirm with End turn':draft[player].length===2?'Choose a large ship':`Choose star ${draft[player].length+1}`;
   else if(active&&botTurn())detail=botError?'Waiting to retry':'Thinking…';
   const allowance=!phase&&!draft&&!over&&active?`<span class="player-allowance">${boardState.allowance.remaining} ${boardState.allowance.sacrificed?boardState.allowance.color+' ':''}action${boardState.allowance.remaining===1?'':'s'}</span>`:'';
-  return `<div class="player-nameplate ${player===0?'north':'south'} ${active?'is-active':''} ${phase==='names'?'arriving':''}" data-player-name="${player}" aria-label="${player===0?'North':'South'} player"><small>${player===0?'NORTH':'SOUTH'}</small><div class="player-name-line"><strong>${playerName(player)}</strong>${isBotMode(mode)&&player===quuxPlayer?`<span class="bot-level" data-bot-level>Level ${mode==='p43'?10:difficulty}</span>`:''}</div>${detail?`<span class="player-detail">${detail}</span>`:''}${allowance}</div>`;
+  return `<div class="player-nameplate ${player===0?'north':'south'} ${active?'is-active':''} ${phase==='names'?'arriving':''}" data-player-name="${player}" aria-label="${player===0?'North':'South'} player"><small>${player===0?'NORTH':'SOUTH'}</small><div class="player-name-line"><strong>${playerName(player)}</strong>${isBotMode(mode)&&player===quuxPlayer?`<span class="bot-level" data-bot-level>Level ${difficulty}</span>`:''}</div>${detail?`<span class="player-detail">${detail}</span>`:''}${allowance}</div>`;
 }
 function coinIntro(phase:IntroPhase|null):string {
   if(!phase||phase==='complete'||introStartedAt===null)return '';
@@ -492,18 +498,21 @@ function render():void {
   }).join('')}</div></div>`).join('')}</section>
   </aside></div>
   ${catastropheDialog()}${mentorDialog()}${startingTipsDialog()}${learningDialog()}${coachDialog()}<dialog id="result" aria-labelledby="result-title"><p class="result-eyebrow">GAME OVER</p><h2 id="result-title">${over?status:''}</h2><p>${over?outcomeText():''}</p><div id="result-chart">${over?reviewChart():''}</div>${over&&!draft?'<div class="review-launch"><button id="review-start" class="primary">Replay from start</button><button id="review-end">Replay from end</button></div>':''}<div class="review-footer"><button id="result-new">New game</button><button id="result-close">View final board</button></div></dialog>
-  <dialog id="game-menu"><h2>Mission control</h2>${isBotMode(mode)&&mode!=='p43'&&!choosingMode?difficultyControl('game-difficulty',botBusy):''}<div class="menu-buttons"><button id="reset">New game</button>${draft&&resumeSession&&!choosingMode?'<button id="resume">Resume saved game</button>':''}<button id="help">How to play</button>${teaching?`<button id="learn-rules" ${inputLocked?'disabled':''}>Rules walkthrough</button>`:''}<button id="export" ${draft||botBusy?'disabled':''}>Export save</button><button id="import">Import save</button><button id="resign" ${over||draft||inputLocked?'disabled':''}>Resign</button><button id="draw" ${over||draft||isBotMode(mode)?'disabled':''}>Agree draw</button><button id="close-menu">Back to space</button></div><input type="file" id="save-file" accept=".json,application/json" hidden><details><summary>Flight log (${log.length})</summary><ol>${log.map(l=>`<li>${escape(l)}</li>`).join('')}</ol></details><p>Your game saves automatically on this device.</p></dialog>
-  <dialog id="opponent-picker" aria-labelledby="opponent-title"><p class="result-eyebrow">A NEW EXPEDITION</p><h2 id="opponent-title">Choose your opponent</h2><p>Explore the galaxy with another person, Quux Bot, or the custom Brandon Bot (P43).</p>${difficultyControl('new-difficulty')}<div class="opponent-options"><button id="play-local" aria-label="Another player"><strong>Another player</strong><span>Two people on this device</span></button><button id="play-quux" aria-label="Quux Bot"><strong>Quux Bot</strong><span>You command South. The bot commands North.</span></button><button id="play-p43" aria-label="Brandon Bot (P43)"><strong>Brandon Bot (P43)</strong><span>Custom AI · 98/100 decisive native benchmark wins vs Quux · fixed 2.5-second search</span></button><button id="play-practice" aria-label="Quux practice"><strong>Quux practice</strong><span>Play Quux Bot with hints, move ratings, and explanations.</span></button><button id="play-learning" aria-label="Learning mode"><strong>Learning mode</strong><span>Optional visual rules tour, legal-move highlights, and an easy bot.</span></button></div><p class="coin-note">A coin flip chooses who sets up and takes the first turn.</p>${resumeSession&&choosingMode?'<button id="resume">Resume saved game</button>':''}</dialog>
+  <dialog id="game-menu"><h2>Mission control</h2>${isBotMode(mode)&&!choosingMode?difficultyControl('game-difficulty',botBusy):''}<div class="menu-buttons"><button id="reset">New game</button>${draft&&resumeSession&&!choosingMode?'<button id="resume">Resume saved game</button>':''}<button id="help">How to play</button>${teaching?`<button id="learn-rules" ${inputLocked?'disabled':''}>Rules walkthrough</button>`:''}<button id="export" ${draft||botBusy?'disabled':''}>Export save</button><button id="import">Import save</button><button id="resign" ${over||draft||inputLocked?'disabled':''}>Resign</button><button id="draw" ${over||draft||isBotMode(mode)?'disabled':''}>Agree draw</button><button id="close-menu">Back to space</button></div><input type="file" id="save-file" accept=".json,application/json" hidden><details><summary>Flight log (${log.length})</summary><ol>${log.map(l=>`<li>${escape(l)}</li>`).join('')}</ol></details><p>Your game saves automatically on this device.</p></dialog>
+   <dialog id="opponent-picker" aria-labelledby="opponent-title"><p class="result-eyebrow">A NEW EXPEDITION</p><h2 id="opponent-title">${opponentStep==='type'?'Choose your opponent':'Choose your AI bot'}</h2>${opponentStep==='type'?'<p>Choose how you want to play.</p><div class="opponent-options"><button id="play-local" aria-label="Another player"><strong>Another player</strong><span>Two people on this device</span></button><button id="play-ai" aria-label="AI bot"><strong>AI bot</strong><span>Choose your engine and difficulty</span></button></div>':`<p>You command South. The bot commands North.</p><div class="opponent-options ai-options"><button id="play-quux" aria-label="Quux Bot" aria-pressed="${pendingBot==='quux'}"><strong>Quux Bot</strong><span>Original AI engine</span></button><button id="play-p43" aria-label="Brandon Bot (P43)" aria-pressed="${pendingBot==='p43'}"><strong>Brandon Bot (P43)</strong><span>Custom AI · 98/100 wins at full strength in the native Quux benchmark</span></button><button id="play-practice" aria-label="Quux practice" aria-pressed="${pendingBot==='practice'}"><strong>Quux practice</strong><span>Quux opponent with Brandon Bot hints and ratings</span></button><button id="play-learning" aria-label="Learning mode"><strong>Learning mode</strong><span>Optional rules tour and beginner guidance</span></button></div>${difficultyControl('new-difficulty',false,pendingBot)}<div class="opponent-nav"><button id="opponent-back">Back</button><button id="start-ai" class="primary">Start game</button></div>`}<p class="coin-note">A coin flip chooses who sets up and takes the first turn.</p>${resumeSession&&choosingMode?'<button id="resume">Resume saved game</button>':''}</dialog>
   <dialog id="rules"><h2>Your fleet. Your universe.</h2><p><b>Build:</b> click a system, then the smallest available bank piece of a color you already own there. You need green power.</p><p><b>Travel:</b> click your ship, then a connected system. Systems connect when their stars share no sizes. You need yellow power.</p><p><b>Trade:</b> click your ship, then Trade, then a different bank color of exactly the same size. You need blue power.</p><p><b>Discover a new star:</b> click your ship, Travel, a bank pyramid for the new star. It appears automatically in its star-size row. You need yellow power.</p><p><b>Capture:</b> click an enemy ship. You need red power and an equal or larger ship in that system.</p><p><b>Sacrifice:</b> click your ship, then Sacrifice. Instead of a basic action, gain its pip count in actions of its color anywhere you still have ships.</p><p><b>Catastrophe:</b> whenever any system has four or more pieces of one color, its catastrophe button appears on that system, even if you have no ships there. Count stars and both fleets. The active player may choose to remove that color. If the last star is removed, every ship there is destroyed; a surviving binary-star half protects other colors. Optional and free at any point in your turn.</p><p>Power comes from stars or your own local ships, never enemy ships. Confirm with End turn. An empty or destroyed homeworld loses at turn end. Undo works until you confirm. Systems have fixed positions. Same-size stars share a horizontal row; travel still depends on star sizes, not physical distance.</p><p>Based on Homeworlds Rules13, pp. 4–12. Game: John Cooper. Pyramid system: Andrew Looney. Unofficial implementation.</p><p>Quux Bot: original engine by Arthur O’Dwyer. <a href="./quux-LICENSE.txt" target="_blank" rel="noopener">License</a> · <a href="https://github.com/Quuxplusone/Homeworlds" target="_blank" rel="noopener">Engine source</a>.</p><button id="close-rules">Back to space</button></dialog></main>`;
   bindBoard();bindTools();
   document.querySelector('#last-move')?.addEventListener('click',()=>{
     if(lastTurnReplay){clearMoveHighlight();render();return;}
     if(previousTurn&&!locked())startLastTurnReplay(previousTurn);
   });
-  document.querySelector('#play-local')!.addEventListener('click',()=>beginSetup('local'));
-  document.querySelector('#play-quux')!.addEventListener('click',()=>beginSetup('quux'));
-  document.querySelector('#play-p43')!.addEventListener('click',()=>beginSetup('p43'));
-  document.querySelector('#play-practice')!.addEventListener('click',()=>beginSetup('practice'));
+  document.querySelector('#play-local')?.addEventListener('click',()=>beginSetup('local'));
+  document.querySelector('#play-ai')?.addEventListener('click',()=>{opponentStep='bot';selectBot(pendingBot);});
+  document.querySelector('#opponent-back')?.addEventListener('click',()=>{opponentStep='type';render();});
+  document.querySelector('#start-ai')?.addEventListener('click',()=>beginSetup(pendingBot));
+  document.querySelector('#play-quux')?.addEventListener('click',()=>selectBot('quux'));
+  document.querySelector('#play-p43')?.addEventListener('click',()=>selectBot('p43'));
+  document.querySelector('#play-practice')?.addEventListener('click',()=>selectBot('practice'));
   document.querySelector('#explain-moves')?.addEventListener('click',()=>{mentorDetails=true;render();});
   document.querySelector('#close-mentor')?.addEventListener('click',()=>{document.querySelector<HTMLDialogElement>('#mentor-dialog')!.close();mentorDetails=false;render();});
   document.querySelector('#mentor-dialog')?.addEventListener('cancel',()=>{mentorDetails=false;});
@@ -529,7 +538,7 @@ function render():void {
       notice='Recommended homeworld selected. Review it, then press End turn to confirm.';saveSetup();render();
     } catch(error){notice=(error as Error).message;render();}
   }));
-  document.querySelector('#play-learning')!.addEventListener('click',()=>openLearning(true));
+  document.querySelector('#play-learning')?.addEventListener('click',()=>openLearning(true));
   document.querySelector('#learn-rules')?.addEventListener('click',()=>openLearning(false));
   document.querySelector('#walkthrough-yes')?.addEventListener('click',()=>{learningFlow!.screen='walkthrough';render();});
   document.querySelector('#walkthrough-no')?.addEventListener('click',finishLearning);
@@ -550,9 +559,10 @@ function render():void {
   document.querySelectorAll<HTMLInputElement>('[data-difficulty]').forEach(input=>input.addEventListener('input',()=>{
     const level=Number(input.value);if(!validDifficulty(level))return;
     difficulty=level;
+    if(choosingMode)rememberLevel(pendingBot,level);else if(mode==='quux'||mode==='p43'||mode==='practice')rememberLevel(mode,level);
     document.querySelectorAll<HTMLInputElement>('[data-difficulty]').forEach(control=>control.value=String(level));
     document.querySelectorAll('[data-difficulty-label]').forEach(label=>label.textContent=`${level} / 10 · ${difficultyLabel(level)}`);
-    document.querySelectorAll('[data-bot-level]').forEach(label=>label.textContent=`Level ${mode==='p43'?10:level}`);
+    document.querySelectorAll('[data-bot-level]').forEach(label=>label.textContent=`Level ${level}`);
     if(!choosingMode){if(draft)saveSetup();else {session.difficulty=level;save();}}
   }));
   document.querySelector('#opponent-picker')!.addEventListener('cancel',event=>event.preventDefault());
