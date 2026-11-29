@@ -1,7 +1,8 @@
+export {};
 type Position={text:string;player:number};
-type Request={kind:'setup'|'move';text:string;player:number;history:Position[];moduleUrl:string};
+type P43Request={kind:'setup'|'move';text:string;player:number;history:Position[];moduleUrl:string};
 type Engine={ccall:(name:string,result:string,types:string[],args:(string|number)[])=>string};
-self.addEventListener('message',async(event:MessageEvent<Request>)=>{
+self.addEventListener('message',async(event:MessageEvent<P43Request>)=>{
  try {
   const {kind,text,player,history,moduleUrl}=event.data;
   const {default:create}=await import(/* @vite-ignore */ moduleUrl);
