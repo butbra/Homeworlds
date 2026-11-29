@@ -92,8 +92,9 @@ test('practice is a separate selectable mode with the full bank visible',async({
   Object.defineProperty(crypto,'getRandomValues',{value:(array:ArrayBufferView)=>{if(array instanceof Uint8Array&&array.byteLength===1){array[0]=1;return array;}return original(array);}});
  });
  await page.goto('/');
+ await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Quux practice',exact:true}).click();
  await page.getByLabel('Quux difficulty').filter({visible:true}).fill('1');
- await page.getByRole('button',{name:'Quux practice',exact:true}).click();
+ await page.getByRole('button',{name:'Start game',exact:true}).click();
  await page.clock.fastForward(6200);
  for(const name of ['Bank blue 3','Bank red 1','Bank green 3'])await page.getByRole('button',{name,exact:true}).click();
  await page.getByRole('button',{name:'End turn',exact:true}).click();

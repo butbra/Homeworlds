@@ -23,7 +23,7 @@ test('Learning mode asks about the walkthrough and can return without replacing 
  const original=await page.evaluate(()=>localStorage.getItem('homeworlds.session.v1'));
  await page.getByRole('button',{name:'Game menu'}).click();
  page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'New game',exact:true}).click();
- await page.getByRole('button',{name:'Learning mode',exact:true}).click();
+ await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Learning mode',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Learn the rules first?'})).toBeVisible();
  await expect(page.getByRole('button',{name:'Show walkthrough',exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Skip walkthrough',exact:true})).toBeVisible();
@@ -38,7 +38,7 @@ test('walkthrough uses real pieces, legal before/after examples, arrows and a le
  test.setTimeout(60000);
  await coin(page);await page.goto('/');
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
- await page.getByRole('button',{name:'Learning mode',exact:true}).click();
+ await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Learning mode',exact:true}).click();
  await page.getByRole('button',{name:'Show walkthrough',exact:true}).click();
  await expect(page.getByRole('heading',{name:lessons[0].title,exact:true})).toBeVisible();
  await expect(page.getByRole('button',{name:'Previous lesson'})).toBeDisabled();
@@ -88,7 +88,7 @@ test('walkthrough uses real pieces, legal before/after examples, arrows and a le
 
 test('skipping the tour starts at level 4, highlights legal bank choices and restores them after undo/reload',async({page})=>{
  await coin(page);await page.goto('/');
- await page.getByRole('button',{name:'Learning mode',exact:true}).click();
+ await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Learning mode',exact:true}).click();
  await page.getByRole('button',{name:'Skip walkthrough',exact:true}).click();await page.clock.fastForward(6200);
  for(const [color,size] of [['blue',3],['red',1],['green',3]]as const)await bank(page,color,size).click();
  await page.getByRole('button',{name:'End turn',exact:true}).click();
@@ -171,7 +171,7 @@ test('reopening the walkthrough preserves the match and the whole bank fits on a
 
 test('setup marks recommended pieces and offers real-piece presets without auto-confirming',async({page})=>{
  await coin(page);await page.goto('/');
- await page.getByRole('button',{name:'Learning mode',exact:true}).click();
+ await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Learning mode',exact:true}).click();
  await page.getByRole('button',{name:'Skip walkthrough',exact:true}).click();await page.clock.fastForward(6200);
  await expect(bank(page,'red',1)).toHaveAttribute('data-recommended','true');
  await bank(page,'red',1).click();await expect(bank(page,'blue',3)).toHaveAttribute('data-recommended','true');
@@ -194,7 +194,7 @@ test('setup marks recommended pieces and offers real-piece presets without auto-
 
 test('a difficult legal start explains the risks and a preset can replace it',async({page})=>{
  await coin(page);await page.goto('/');
- await page.getByRole('button',{name:'Learning mode',exact:true}).click();
+ await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Learning mode',exact:true}).click();
  await page.getByRole('button',{name:'Skip walkthrough',exact:true}).click();await page.clock.fastForward(6200);
  for(let i=0;i<3;i++)await bank(page,'red',3).click();
  await expect(page.locator('.learning-cue')).toContainText('No green power');

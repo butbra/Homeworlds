@@ -285,3 +285,5 @@ html,body,#app{height:100%;overflow:clip;overscroll-behavior:none}
 @media(max-height:550px){.replay-controls{padding:7px}.replay-description{min-height:0;font-size:10px}.replay-odds{margin-bottom:3px}.replay-controls input{margin:3px 0}.replay-nav{margin:2px 0 4px}}
 
 .player-name-line{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}.bot-level{white-space:nowrap;color:#c4d5e2;border:1px solid #3e627d;border-radius:4px;padding:2px 5px;font-size:10px;font-weight:600;letter-spacing:.2px;line-height:1.2}.player-nameplate.north{max-width:245px}@media(max-width:700px){.player-nameplate.north{max-width:170px}.player-name-line{gap:4px}.bot-level{font-size:8px;padding:1px 3px}}
+
+.ai-options button[aria-pressed="true"]{border-color:#95d7ef;background:#193445;box-shadow:inset 0 0 0 1px #95d7ef}.opponent-nav{display:flex;gap:8px;margin-top:12px}.opponent-nav button{flex:1}.ai-options{gap:5px}.ai-options button{padding-top:7px;padding-bottom:7px}

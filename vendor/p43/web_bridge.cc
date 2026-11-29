@@ -1,4 +1,6 @@
 #include <vector>
+#include <algorithm>
+#include <random>
 #include "AllMoves.h"
 namespace research {double p43_static(const GameState&,int);}
 
@@ -24,9 +26,53 @@ extern "C" const char* p43_call(const char* kind, const char* position, int play
           <<",\"winningReply\":"<<quote(threatened?reply.toString():"")<<"}";
         result=out.str();return result.c_str();
     }
-    std::vector<std::string> args={"p43",kind,std::to_string(player)};
+    std::string command(kind);
+    int level=10;
+    unsigned seed=0;
+    if(command.rfind("choose-level-",0)==0) {
+        std::istringstream in(command.substr(13)); char dash;
+        if(!(in>>level>>dash>>seed)||dash!='-'||level<1||level>10||in.peek()!=EOF) {
+            result="{\"error\":\"Invalid P43 difficulty\"}";return result.c_str();
+        }
+        command="choose-policy43";
+    }
+    const int budgets[]={0,50,75,100,150,250,400,650,1000,1700,2500};
+    const int depths[]={0,1,1,1,2,2,3,3,4,6,8};
+    const int weakerChance[]={0,85,70,55,40,25,10,0,0,0,0};
+    // Lower levels can choose weaker legal turns. Level 10 is untouched.
+    if(command=="choose-policy43" && level<7 && player>=0 && player<=1) {
+        std::mt19937 rng(seed);
+        if(std::uniform_int_distribution<int>(0,99)(rng)<weakerChance[level]) {
+            GameState st;
+            if(st.scan(position)&&!st.gameIsOver()) {
+                struct Candidate {double score;WholeMove move;};
+                std::vector<Candidate> candidates;
+                unsigned visited=0;
+                auto deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(100);
+                findAllMoves(st,player,false,false,0xF,[&](const WholeMove& move,const GameState& after){
+                    ++visited;
+                    if(!move.isPass()&&!after.hasLost(player)) {
+                        WholeMove legal=move;research::trim_winning_prefix(st,player,legal);
+                        GameState checked=st;
+                        if(ApplyMove::Whole(checked,player,legal)==ApplyMove::SUCCESS)
+                            candidates.push_back({checked.hasLost(1-player)?1e9:research::p43_static(checked,player),legal});
+                    }
+                    return visited>=128||std::chrono::steady_clock::now()>=deadline;
+                });
+                if(!candidates.empty()) {
+                    std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){return a.score>b.score;});
+                    unsigned worst=std::min<unsigned>(candidates.size()-1,(7-level)*3);
+                    unsigned rank=std::uniform_int_distribution<unsigned>(0,worst)(rng);
+                    const auto& chosen=candidates[rank];
+                    result="{\"move\":"+quote(chosen.move.toString())+",\"relaxed\":true,\"level\":"+std::to_string(level)+"}";
+                    return result.c_str();
+                }
+            }
+        }
+    }
+    std::vector<std::string> args={"p43",command,std::to_string(player)};
     if(args[1]=="choose-policy43") {
-        args.insert(args.end(),{"2500","8","11.428784,14.858498,1.993232,8.815724,6.409099,1.103905,0.078085,28.630376,1.965121,1.717177","0",history});
+        args.insert(args.end(),{std::to_string(budgets[level]),std::to_string(depths[level]),"11.428784,14.858498,1.993232,8.815724,6.409099,1.103905,0.078085,28.630376,1.965121,1.717177","0",history});
     } else if(args[1]!="key" && args[1]!="setup-policy") {
         result="{\"error\":\"Unknown P43 request\"}"; return result.c_str();
     }

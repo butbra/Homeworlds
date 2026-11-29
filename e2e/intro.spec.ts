@@ -2,7 +2,7 @@ import {test,expect,type Page} from '@playwright/test';
 async function freeze(page:Page,starter:0|1=1){
  await page.clock.install({time:1000});await page.clock.pauseAt(2000);
  await page.addInitScript(bit=>{const original=crypto.getRandomValues.bind(crypto);Object.defineProperty(crypto,'getRandomValues',{value:(array:ArrayBufferView)=>{if(array instanceof Uint8Array&&array.byteLength===1){array[0]=bit;return array;}return original(array);}});},starter);
- await page.goto('/');await page.getByRole('button',{name:'Quux Bot',exact:true}).click();
+ await page.goto('/');await page.getByRole('button',{name:'AI bot',exact:true}).click();await page.getByRole('button',{name:'Quux Bot',exact:true}).click();await page.getByRole('button',{name:'Start game',exact:true}).click();
 }
 test('names arrive first, the toss reveals at five seconds, and setup waits for the result',async({page})=>{
  await freeze(page);
