@@ -1,0 +1,41 @@
+name: Capture report tabletop screenshot
+on:
+  push:
+    branches: ['report/tabletop-screenshot']
+permissions:
+  contents: read
+jobs:
+  screenshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Capture the actual deployed interface
+        run: |
+          node --input-type=module <<'JS'
+          import { chromium } from '@playwright/test';
+          const browser=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+          const page=await browser.newPage({viewport:{width:1600,height:850},deviceScaleFactor:1.5,reducedMotion:'reduce'});
+          const opening=[{stars:[{color:'red',size:1},{color:'blue',size:2}],shipColor:'green'},{stars:[{color:'red',size:2},{color:'blue',size:3}],shipColor:'green'}];
+          const actions=[{"type":"build","system":"north","color":"green"},{"type":"end"},{"type":"build","system":"south","color":"green"},{"type":"end"},{"type":"trade","system":"north","ship":1,"color":"yellow"},{"type":"end"},{"type":"trade","system":"south","ship":0,"color":"yellow"},{"type":"end"},{"type":"build","system":"north","color":"green"},{"type":"end"},{"type":"build","system":"south","color":"yellow"},{"type":"end"},{"type":"build","system":"north","color":"yellow"},{"type":"end"},{"type":"discover","system":"south","ship":2,"star":{"color":"green","size":1}},{"type":"end"},{"type":"sacrifice","system":"north","ship":0},{"type":"build","system":"north","color":"yellow"},{"type":"build","system":"north","color":"green"},{"type":"build","system":"north","color":"green"},{"type":"end"},{"type":"build","system":"system-1","color":"yellow"},{"type":"end"},{"type":"trade","system":"north","ship":0,"color":"red"},{"type":"end"},{"type":"discover","system":"system-1","ship":1,"star":{"color":"green","size":2}},{"type":"end"},{"type":"build","system":"north","color":"red"},{"type":"end"},{"type":"build","system":"system-2","color":"yellow"},{"type":"end"},{"type":"build","system":"north","color":"yellow"},{"type":"end"},{"type":"build","system":"system-1","color":"yellow"},{"type":"end"},{"type":"discover","system":"north","ship":1,"star":{"color":"yellow","size":3}},{"type":"end"}];
+          await page.addInitScript(saved=>{localStorage.setItem('homeworlds.session.v1',JSON.stringify(saved));localStorage.setItem('homeworlds.table-view','true');},{version:1,opening,actions,starter:0,mode:'local'});
+          await page.goto('https://butbra.github.io/Homeworlds/',{waitUntil:'networkidle'});
+          await page.getByRole('button',{name:'Resume saved game'}).click();
+          await page.locator('#space.table-view').waitFor();
+          await page.locator('.system').nth(4).waitFor();
+          await page.locator('.table-scene').waitFor({timeout:20000});
+          await page.waitForTimeout(1000);
+          if(await page.locator('.system').count()!==5)throw Error('Expected five systems from recorded turn 17');
+          await page.screenshot({path:'homeworlds-tabletop.png',animations:'disabled'});
+          await browser.close();
+          JS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homeworlds-tabletop-screenshot
+          path: homeworlds-tabletop.png
+          retention-days: 7
